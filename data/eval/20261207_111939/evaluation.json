@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "started": "2026-12-07 11:19:46",
+    "model": null,
+    "min_score": 4,
+    "benign_logs": 0
+  },
+  "aggregate": {
+    "scenarios": 2,
+    "seed_found": 2,
+    "seed_recall": 1.0,
+    "judged": 0,
+    "verdict_ok": 0,
+    "verdict_accuracy": null,
+    "technique_exact": 0,
+    "technique_parent": 0,
+    "benign_seeds": 0,
+    "false_alarm_seeds": 0,
+    "false_alarm_rate": null,
+    "rules": 0,
+    "rules_validated": 0,
+    "rules_supported": 0,
+    "attack_rules": 0,
+    "attack_rules_with_tp": 0,
+    "rules_with_own_fp": 0,
+    "benign_fp": 0,
+    "benign_events": 0,
+    "benign_fp_per_1000": null,
+    "rules_with_benign_fp": 0
+  },
+  "scenarios": [
+    {
+      "id": "s1_renamed_powershell",
+      "technique": "T1036.003",
+      "n_events": 968,
+      "n_seeds": 2,
+      "seed_found": true,
+      "attack_seed": "updater.exe",
+      "attack_seed_rank": 1,
+      "attack_verdict": null,
+      "verdict_ok": null,
+      "technique_exact": null,
+      "technique_parent": null,
+      "benign_seeds": 0,
+      "false_alarm_seeds": 0,
+      "rules": [],
+      "errors": []
+    },
+    {
+      "id": "s2_run_key_persistence",
+      "technique": "T1547.001",
+      "n_events": 968,
+      "n_seeds": 2,
+      "seed_found": true,
+      "attack_seed": "reg.exe",
+      "attack_seed_rank": 2,
+      "attack_verdict": null,
+      "verdict_ok": null,
+      "technique_exact": null,
+      "technique_parent": null,
+      "benign_seeds": 0,
+      "false_alarm_seeds": 0,
+      "rules": [],
+      "errors": []
+    }
+  ]
+}

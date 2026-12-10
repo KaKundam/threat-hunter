@@ -1,0 +1,24 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "thinking": null,
+  "usage": {
+    "calls": 1,
+    "input_tokens": 7496,
+    "output_tokens": 280
+  },
+  "verdict": "benign",
+  "confidence": "high",
+  "summary": "Tien trinh OneDrive.exe (P6) duoc khoi dong boi explorer.exe (P5) trong qua trinh khoi tao phien lam việc cua nguoi dung. Tien trinh nay thuc hien cac thao tac thiet lap dang ky chuan cho phan mem Microsoft OneDrive nhu dang ky COM hiber/shell extension va truy van DNS den ha tang chinh thuc cua Microsoft.",
+  "attack_chain": [
+    "P5 khoi dong P6 (onedrive.exe) trong che do nen (/background)",
+    "P6 thiet lap cac khoa registry cho shell extension va xu ly giao thuc URL cua OneDrive",
+    "P6 thuc hien truy van DNS toi ten mien dich vu cua Microsoft"
+  ],
+  "benign_explanations": [
+    "Hoat dong khoi dong binh thuong cua Microsoft OneDrive khi nguoi dung dang nhap vao he thong",
+    "Cac thay doi registry va truy van mang la hanh vi tieu chuẩn cua OneDrive khi tu cau hinh tich hop voi Windows Shell"
+  ],
+  "techniques": [],
+  "iocs": [],
+  "warnings": []
+}

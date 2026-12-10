@@ -1,0 +1,41 @@
+# Cấu hình đánh giá (python -m src.eval.evaluate --yes-wipe).
+#
+# QUY TẮC QUAN TRỌNG: chốt danh sách kịch bản TRƯỚC khi chạy và xem kết quả. Không thêm hay bỏ kịch bản
+# sau khi thấy số liệu, nếu không kết quả bị chỉnh theo mong muốn.
+#
+# benign_logs : log lành tính tách riêng, TUYỆT ĐỐI không chứa tấn công, hệ thống chưa từng thấy khi
+#               sinh/tinh chỉnh luật. Dùng để đếm khớp nhầm (FP) của các luật Sigma.
+# scenarios   : mỗi kịch bản gồm một log, kỹ thuật ATT&CK kỳ vọng và ProcessGuid của các tiến trình
+#               thuộc cuộc tấn công (tìm bằng: python -m src.eval.label --log ... --contains ...).
+#               Nhiều kịch bản có thể dùng chung một log; khi đó tiến trình của kịch bản khác được
+#               coi là trung lập (không bị tính là báo động giả).
+
+benign_logs: []
+#  - data/raw/benign_heldout.jsonl
+
+scenarios:
+  - id: s1_renamed_powershell
+    log: data/raw/sysmon_test.jsonl
+    technique: T1036.003
+    attack_guids:
+      - "{34310ace-0e5b-6b04-a600-000000000d00}"      # updater.exe (bản sao PowerShell đổi tên)
+
+  - id: s2_run_key_persistence
+    log: data/raw/sysmon_test.jsonl
+    technique: T1547.001
+    attack_guids:
+      - "{34310ace-0d97-6b04-a400-000000000d00}"      # reg.exe add ...\Run /v LabTest
+
+  # Các kịch bản mới (mỗi cái nên có log riêng, xuất từ snapshot sạch). Bỏ dấu # khi đã có dữ liệu:
+  # - id: s3_scheduled_task
+  #   log: data/raw/s3_schtasks.jsonl
+  #   technique: T1053.005
+  #   attack_guids: []
+  # - id: s4_service_creation
+  #   log: data/raw/s4_service.jsonl
+  #   technique: T1543.003
+  #   attack_guids: []
+  # - id: s5_certutil_download
+  #   log: data/raw/s5_certutil.jsonl
+  #   technique: T1105
+  #   attack_guids: []

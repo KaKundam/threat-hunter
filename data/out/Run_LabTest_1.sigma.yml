@@ -1,0 +1,19 @@
+title: Registry Run Key Persistence via Reg.exe
+id: 484d9b2e-20b8-425a-83fe-f1c1b27a4229
+status: experimental
+description: Detects modification of Windows Run keys using the built-in registry utility reg.exe to achieve persistence. (Auto-generated from a behaviour chain. Process P6 (reg.exe) was executed with a command line adding a value to the Run registry key, demonstrating persistence establishment.)
+author: threat-hunter (auto-generated)
+date: 2026/12/02
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains: \Software\Microsoft\Windows\CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts or software installation routines configuring startup entries.
+level: medium

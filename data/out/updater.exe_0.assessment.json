@@ -1,0 +1,58 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "thinking": null,
+  "usage": {
+    "calls": 1,
+    "input_tokens": 2021,
+    "output_tokens": 564
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P5 (powershell.exe) khởi chạy một tệp thực thi có tên updater.exe đặt trong thư mục Temp (P6). Thực chất updater.exe là một bản sao đã bị đổi tên của powershell.exe, thực hiện lệnh tải xuống tài nguyên qua mạng thông qua Invoke-WebRequest.",
+  "attack_chain": [
+    "P5 khởi động dòng lệnh PowerShell từ thư mục Desktop.",
+    "P6 (updater.exe) được thực thi từ thư mục Temp với bản sao nhị phân của PowerShell và chạy lệnh Invoke-WebRequest."
+  ],
+  "benign_explanations": [
+    "Quá trình kiểm tra phần mềm hợp pháp có thể tự động đổi tên tệp thực thi để chạy các lệnh quản trị."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "P6 updater.exe nằm trong thư mục Temp và có cùng SHA256 với tệp powershell.exe."
+    },
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P6 thực thi lệnh PowerShell với tham số -c và Invoke-WebRequest."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Bản sao PowerShell bị đổi tên chạy từ thư mục Temp",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": "Lệnh tải xuống mạng được thực thi qua tệp đổi tên",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "Địa chỉ IP đích kết nối mạng ngoài",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

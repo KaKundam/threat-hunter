@@ -1,0 +1,7 @@
+pydantic>=2
+neo4j>=5
+pyyaml
+python-dotenv
+pytest
+google-genai
+pysigma

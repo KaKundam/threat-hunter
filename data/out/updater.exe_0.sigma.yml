@@ -1,0 +1,22 @@
+title: Renamed PowerShell Execution from User Temp Directory
+id: 76012260-db25-4451-a888-0fc25462eeba
+status: experimental
+description: Detects execution of a renamed PowerShell binary located in a user-writable temporary directory, indicating masquerading and script execution. (Auto-generated from a behaviour chain. Process P6 (updater.exe) runs from a user-writable temp location and matches the hash of PowerShell, demonstrating a renamed copy of a system utility used to execute commands (F1, F2).)
+author: threat-hunter (auto-generated)
+date: 2026/12/02
+tags:
+- attack.t1036.003
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate administrative scripts running from temporary folders with renamed binaries.
+level: high

@@ -1,0 +1,26 @@
+# Nhãn sự thật cho backtest (python -m src.eval.backtest --labels scenarios/labels.yaml).
+#
+# Mỗi kịch bản gồm:
+#   rule_files     : file luật Sigma do hệ thống sinh ra (cho phép dùng mẫu glob)
+#   positive_guids : ProcessGuid của các tiến trình THUỘC cuộc tấn công, luật cần bắt được chúng.
+#                    GUID lấy từ danh sách "Ứng viên seed" khi chạy src.agent.assess.
+#
+# Quy ước chấm điểm:
+#   - sự kiện của tiến trình trong positive_guids  -> dương tính thật (TP) nếu luật khớp
+#   - sự kiện của positive_guids của kịch bản KHÁC -> trung lập (không tính sai)
+#   - mọi sự kiện còn lại                          -> lành tính: luật khớp vào đó là FP
+scenarios:
+  - id: s1_renamed_powershell
+    rule_files:
+      - data/out/updater.exe_0.sigma.yml
+    positive_guids:
+      - "{34310ace-0e5b-6b04-a600-000000000d00}"      # updater.exe (bản sao PowerShell đổi tên)
+
+  - id: s2_run_key_persistence
+    rule_files:
+      - data/out/Run_LabTest_1.sigma.yml
+    positive_guids:
+      - "{34310ace-0d97-6b04-a400-000000000d00}"      # reg.exe add ...\Run /v LabTest
+    # Lưu ý: reg.exe delete ...\Run /v LabTest (GUID {34310ace-0d9c-6b04-a500-000000000d00}) là bước
+    # dọn dẹp, cố ý KHÔNG liệt kê ở đây nên được tính là lành tính. Nếu luật khớp vào nó thì đó là
+    # dương tính giả: luật không phân biệt được "ghi khóa Run" với "xóa giá trị Run".

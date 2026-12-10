@@ -1,0 +1,42 @@
+title: Renamed PowerShell Execution from User-Writable Temp Directory
+id: ee22b36f-bfca-4681-b12a-7be42300bfd8
+status: experimental
+description: Detects execution of a renamed PowerShell binary running from a user-writable temporary directory, indicated by matching file hash and suspicious command line arguments. (Auto-generated from a behaviour chain. Process P6 (updater.exe) was identified in fact F1 as a renamed copy of powershell.exe running out of a user-writable directory (F2), performing masquerading and script execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/06
+tags:
+- attack.t1036.003
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+    Image|contains: \AppData\Local\Temp\
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate administrative scripts executed from temp folders using standard tooling.
+level: high
+---
+title: Suspicious PowerShell Ingress Tool Transfer Connection
+id: c40d8a4a-b40b-4b5c-9f1a-3f8ae6909c2a
+status: experimental
+description: Detects script interpreter processes establishing network connections to internal or untrusted IP addresses for ingress tool transfer. (Auto-generated from a behaviour chain. Process P6 executed an Invoke-WebRequest command connecting to an external IP address on port 8000 to perform ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/06
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    DestinationPort: '8000'
+  condition: selection
+falsepositives:
+- Development or testing activities involving local web servers on port 8000.
+level: medium

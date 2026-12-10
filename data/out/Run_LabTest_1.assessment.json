@@ -1,0 +1,53 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "thinking": null,
+  "usage": {
+    "calls": 1,
+    "input_tokens": 1884,
+    "output_tokens": 576
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình PowerShell (P5) đã khởi chạy tiện ích hệ thống reg.exe (P6) để thiết lập cơ chế duy trì (persistence) bằng cách tạo một khóa Run trong Registry, trỏ tới tệp notepad.exe. Hành vi này nhằm mục đích tự động thực thi chương trình mỗi khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P5 khởi chạy tiến trình con reg.exe (P6) thông qua lệnh PowerShell tương tác.",
+    "P6 sửa đổi Registry tại nhánh Run để thiết lập giá trị tự khởi động LabTest trỏ đến notepad.exe."
+  ],
+  "benign_explanations": [
+    "Người dùng hoặc quản trị viên có thể đang thiết lập một kịch bản kiểm thử tự khởi động hợp pháp (như tên giá trị LabTest ngụ ý)."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực thi lệnh add vào nhánh HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để tạo giá trị LabTest trỏ tới notepad.exe."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "command_line",
+      "value": "\"C:\\Windows\\system32\\reg.exe\" add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f",
+      "process": "P6",
+      "note": "Lệnh thiết lập khóa Run persistence trong Registry",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P6",
+      "note": "Khóa Registry Run dùng để duy trì quyền truy cập",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "HKU\\S-1-5-21-1194882302-983010023-2346498780-1001\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest",
+      "process": "P6",
+      "note": "Giá trị persistence được thêm vào mang tên LabTest",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

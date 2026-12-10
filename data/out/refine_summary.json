@@ -1,0 +1,50 @@
+[
+  {
+    "scenario": "s1_renamed_powershell",
+    "title": "Renamed PowerShell Execution from User Temp Directory",
+    "source": "data/out/updater.exe_0.sigma.yml",
+    "before": {
+      "tp": 1,
+      "fp": 0
+    },
+    "after": {
+      "tp": 1,
+      "fp": 0
+    },
+    "positives": 1,
+    "llm_calls": 0,
+    "steps": []
+  },
+  {
+    "scenario": "s2_run_key_persistence",
+    "title": "Registry Run Key Persistence via Reg.exe",
+    "source": "data/out/Run_LabTest_1.sigma.yml",
+    "before": {
+      "tp": 1,
+      "fp": 1
+    },
+    "after": {
+      "tp": 1,
+      "fp": 0
+    },
+    "positives": 1,
+    "llm_calls": 2,
+    "steps": [
+      {
+        "round": 1,
+        "accepted": false,
+        "note": "luật bị từ chối: selection: trùng điều kiện CommandLine/contains; hãy gộp giá trị vào một điều kiện",
+        "tp": null,
+        "fp": null
+      },
+      {
+        "round": 2,
+        "accepted": true,
+        "note": "chấp nhận",
+        "tp": 1,
+        "fp": 0
+      }
+    ],
+    "refined_file": "data/out\\Run_LabTest_1.refined.sigma.yml"
+  }
+]
