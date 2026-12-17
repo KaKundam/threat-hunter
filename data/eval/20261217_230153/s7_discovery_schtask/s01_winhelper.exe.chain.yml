@@ -1,0 +1,65 @@
+title: 'Suspicious Binary Execution and Task Creation - step 1: Process from Temp folder'
+id: 3bd13794-caa7-4df6-a233-f306590bee4e
+name: suspicious_binary_execution_and_task_cre_b53c5b_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Binary Execution and Task Creation - step 2: Scheduled Task Creation'
+id: 688be278-88c5-4d08-9443-5dcc1df8f005
+name: suspicious_binary_execution_and_task_cre_b53c5b_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Binary Execution and Task Creation
+id: 7fed213f-b838-4a3b-bdd5-81609eaf9e99
+name: suspicious_binary_execution_and_task_cre_b53c5b_chain
+status: experimental
+description: An executable running from a user-writable Temp folder performs system discovery and creates a persistent scheduled task. (Auto-generated correlation rule. The anchor process P2 executes from a user-writable Temp folder (F1). It subsequently spawns schtasks.exe to establish persistence, which is a high-confidence indicator of malicious behavior when originating from temporary directories.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1059.003
+- attack.t1082
+- attack.t1053.005
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_binary_execution_and_task_cre_b53c5b_step1
+  - suspicious_binary_execution_and_task_cre_b53c5b_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_binary_execution_and_task_cre_b53c5b_step1: ProcessGuid
+      suspicious_binary_execution_and_task_cre_b53c5b_step2: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate software installers running from Temp folders that create tasks.
+level: high

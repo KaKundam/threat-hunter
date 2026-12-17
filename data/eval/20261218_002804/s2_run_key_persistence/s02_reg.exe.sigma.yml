@@ -1,0 +1,21 @@
+title: Suspicious Registry Run Key Modification
+id: 15abeecd-21e2-4e41-b43f-24ca21ba8861
+status: experimental
+description: Detects modifications to registry run keys, which are commonly used for persistence by adversaries to ensure programs start at logon. (Auto-generated from a behaviour chain. The process P6 used reg.exe to write a value into the CurrentVersion\Run registry key, a common technique for achieving boot or logon autostart execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+    - \Software\Microsoft\Windows\CurrentVersion\Run\
+    - \Software\Microsoft\Windows\CurrentVersion\RunOnce\
+  condition: selection
+falsepositives:
+- Legitimate software installers adding startup entries.
+- System administration scripts managing user environment.
+level: medium

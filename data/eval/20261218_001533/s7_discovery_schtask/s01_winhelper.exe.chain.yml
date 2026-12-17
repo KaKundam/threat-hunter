@@ -1,0 +1,88 @@
+title: 'Suspicious Discovery and Persistence from Temp Directory - step 1: Process from Temp'
+id: c8aa649a-17f6-44f7-a169-40a55e4d27e2
+name: suspicious_discovery_and_persistence_fro_0fda18_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Discovery and Persistence from Temp Directory - step 2: Discovery activity'
+id: 4b356f74-c1bc-4cd3-abdd-5b6e55442393
+name: suspicious_discovery_and_persistence_fro_0fda18_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \whoami.exe
+    - \net.exe
+    - \net1.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Discovery and Persistence from Temp Directory - step 3: Scheduled Task creation'
+id: 2a43b51c-c029-4675-89df-e053565036ab
+name: suspicious_discovery_and_persistence_fro_0fda18_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Discovery and Persistence from Temp Directory
+id: faaa0b0c-6105-48dd-a0cf-f135df75ad08
+name: suspicious_discovery_and_persistence_fro_0fda18_chain
+status: experimental
+description: Detection of a process running from a user-writable Temp folder that executes reconnaissance commands (whoami/net) followed by creating a scheduled task. (Auto-generated correlation rule. The anchor process runs from a user-writable Temp folder, then spawns discovery tools (whoami/net) and a system binary (schtasks) to establish persistence, which is a common pattern for malicious staging.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.003
+- attack.t1053.005
+- attack.t1082
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_discovery_and_persistence_fro_0fda18_step1
+  - suspicious_discovery_and_persistence_fro_0fda18_step2
+  - suspicious_discovery_and_persistence_fro_0fda18_step3
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_discovery_and_persistence_fro_0fda18_step1: ProcessGuid
+      suspicious_discovery_and_persistence_fro_0fda18_step2: ParentProcessGuid
+      suspicious_discovery_and_persistence_fro_0fda18_step3: ParentProcessGuid
+  timespan: 1m
+falsepositives:
+- Legitimate installers or management scripts executing from temporary directories
+level: high

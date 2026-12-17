@@ -1,0 +1,59 @@
+title: 'Suspicious Executable Running from Temp Folder and Initiating Network Activity - step 1: Process creation from temp directory'
+id: c4833b9f-6e94-4c5f-9a35-53c656b63ca5
+name: suspicious_executable_running_from_temp__b98bb6_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains: Invoke-WebRequest
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Executable Running from Temp Folder and Initiating Network Activity - step 2: Network connection by the suspicious process'
+id: 82d4a598-31d0-4c60-bf26-4475aa1be911
+name: suspicious_executable_running_from_temp__b98bb6_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Executable Running from Temp Folder and Initiating Network Activity
+id: a3a7cee3-380f-4e91-a9f0-436e55b431a4
+name: suspicious_executable_running_from_temp__b98bb6_chain
+status: experimental
+description: Detects a process running from a temporary user directory that is a renamed copy of PowerShell, followed by an outbound network connection, indicating potential masquerading and remote command execution. (Auto-generated correlation rule. P6 is a renamed PowerShell executable running from a user-writable Temp folder (F2) which masquerades as a different utility (T1036.003) and immediately performs a network request (T1071.001) using PowerShell command syntax (T1059.001).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1059.001
+- attack.t1071.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_executable_running_from_temp__b98bb6_step1
+  - suspicious_executable_running_from_temp__b98bb6_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative scripts running from temp folders
+level: high

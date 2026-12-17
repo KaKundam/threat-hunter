@@ -1,0 +1,59 @@
+title: 'Renamed PowerShell Executable from Temp Directory Initiating Network Connection - step 1: Process creation from temporary folder with PowerShell hash'
+id: 0548388e-f169-4f3a-b977-56a61a8f2e02
+name: renamed_powershell_executable_from_temp__de2305_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/16
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Hashes|contains: b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Renamed PowerShell Executable from Temp Directory Initiating Network Connection - step 2: Anchor process initiates network connection'
+id: 6fbe54bf-7670-4467-84bb-4abbf5f41209
+name: renamed_powershell_executable_from_temp__de2305_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/16
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Renamed PowerShell Executable from Temp Directory Initiating Network Connection
+id: 14dabc22-f475-45a8-9c1c-c339915fd72c
+name: renamed_powershell_executable_from_temp__de2305_chain
+status: experimental
+description: Detects a process running from a temporary directory with the same hash as PowerShell, which subsequently initiates an outbound network connection. (Auto-generated correlation rule. P6 is a renamed copy of PowerShell (F1) executing from a user-writable Temp folder (F2). The combination of masquerading a system binary and performing an external network connection is indicative of a malicious stage-downloading activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/16
+tags:
+- attack.t1036.003
+- attack.t1105
+- attack.t1027
+correlation:
+  type: temporal_ordered
+  rules:
+  - renamed_powershell_executable_from_temp__de2305_step1
+  - renamed_powershell_executable_from_temp__de2305_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate software using bundled PowerShell modules for updates or maintenance tasks.
+level: high

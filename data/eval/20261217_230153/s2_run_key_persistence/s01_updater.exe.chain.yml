@@ -1,0 +1,77 @@
+title: 'Suspicious Executable Masquerading as System Binary - step 1: Anchor process execution from Temp'
+id: e547eb3c-8497-4f58-858d-1183035ccd67
+name: suspicious_executable_masquerading_as_sy_c62ed5_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Executable Masquerading as System Binary - step 2: Anchor process matches PowerShell hash'
+id: ace2e6e4-87bc-4e0f-a95d-036cd2a5505b
+name: suspicious_executable_masquerading_as_sy_c62ed5_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Executable Masquerading as System Binary - step 3: Anchor process makes network connection'
+id: d077f178-788e-499e-a6af-9cf9134b2e7d
+name: suspicious_executable_masquerading_as_sy_c62ed5_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Executable Masquerading as System Binary
+id: 2181ea54-906b-4afb-b601-1a72deb0ac1d
+name: suspicious_executable_masquerading_as_sy_c62ed5_chain
+status: experimental
+description: Detects a process running from a temporary directory that is a renamed copy of PowerShell, followed by a network connection. (Auto-generated correlation rule. P6 runs from a user-writable Temp folder (F2) and shares a hash with PowerShell (F1), indicating a renamed binary executing script commands to initiate a network connection.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1036.003
+- attack.t1059.001
+- attack.t1071.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_executable_masquerading_as_sy_c62ed5_step1
+  - suspicious_executable_masquerading_as_sy_c62ed5_step2
+  - suspicious_executable_masquerading_as_sy_c62ed5_step3
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative scripts running from temporary locations.
+level: high

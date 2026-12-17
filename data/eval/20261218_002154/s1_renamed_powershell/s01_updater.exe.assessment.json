@@ -1,0 +1,64 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 6635,
+    "output_tokens": 1831
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình updater.exe thực chất là một bản sao đã được đổi tên của powershell.exe được thực thi từ thư mục Temp. Nó sử dụng PowerShell để thực hiện một kết nối mạng ra địa chỉ IP nội bộ không xác định nhằm tải xuống tài nguyên hoặc thực thi mã độc.",
+  "attack_chain": [
+    "P4 (explorer.exe) khởi chạy P5 (powershell.exe).",
+    "P5 khởi chạy P6 (updater.exe), thực chất là một bản sao của PowerShell nằm trong thư mục Temp.",
+    "P6 sử dụng dòng lệnh để thực hiện một kết nối mạng ra địa chỉ 192.168.150.1."
+  ],
+  "benign_explanations": [
+    "Việc sử dụng PowerShell là hành vi phổ biến trong quản trị hệ thống, tuy nhiên việc đổi tên thành updater.exe và chạy từ thư mục Temp là hành vi bất thường."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "P6 (updater.exe) có cùng sha256 với powershell.exe nhưng bị đổi tên và đặt trong thư mục Temp."
+    },
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P6 thực thi lệnh thông qua đối số -c để gọi Invoke-WebRequest."
+    },
+    {
+      "id": "T1071.001",
+      "name": "Application Layer Protocol: Web Protocols",
+      "evidence": "P6 thực hiện kết nối mạng qua cổng 8000 tới địa chỉ 192.168.150.1 sử dụng lệnh web request."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "process_image",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Tệp thực thi giả mạo (bản sao của powershell.exe).",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": "Dòng lệnh thực thi hành vi độc hại.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "Địa chỉ đích của kết nối mạng đáng ngờ.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

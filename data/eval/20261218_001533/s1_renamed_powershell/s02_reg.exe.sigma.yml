@@ -1,0 +1,19 @@
+title: Registry Run Key Modification via Reg Utility
+id: 6fbb5a00-12c4-4b35-beaa-3d801deee17c
+status: experimental
+description: Detects modification of Windows Run registry keys using reg.exe, which is a common persistence technique. (Auto-generated from a behaviour chain. The process P6 (reg.exe) was observed modifying an autostart registry key, which is a standard method for achieving persistence via registry modification.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers performing configuration tasks during setup.
+level: medium

@@ -1,0 +1,43 @@
+title: Execution from User Temporary Folder
+id: 0b1af2a6-f9b4-43a5-8b77-6eb971a6199f
+status: experimental
+description: Detects the execution of an executable file directly from user temporary directories, which is a common persistence and staging technique. (Auto-generated from a behaviour chain. The process P1 executes from the user-writable temporary directory, a common location for malicious payloads.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Software installers
+- Self-extracting archives
+- Legitimate temporary update scripts
+level: medium
+---
+title: Scheduled Task Creation with Suspicious Triggers
+id: fac4d3d8-0ca0-42ba-a4e3-78a593ea9c3e
+status: experimental
+description: Detects the creation of scheduled tasks for persistence using command line arguments often associated with malicious intent such as logon triggers. (Auto-generated from a behaviour chain. Persistence is achieved via scheduled tasks as evidenced by the command line arguments found in the untrusted log data.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1053.005
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /sc
+    - onlogon
+  condition: selection
+falsepositives:
+- Legitimate administrative tasks created by IT staff
+level: high

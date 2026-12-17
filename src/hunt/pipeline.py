@@ -1,4 +1,4 @@
-"""Bộ điều phối: với mỗi seed -> truy vết -> AI thẩm định -> (nếu độc hại) sinh luật Sigma -> lưu.
+"""Bộ điều phối: với mỗi seed -> truy vết -> AI thẩm định -> (nếu độc hại) sinh luật Sigma đơn và luật phối hợp -> lưu.
 
 Lỗi ở một seed (mạng, API, trace) được ghi lại chứ không làm dừng cả lần chạy.
 Tên file lưu theo quy ước s01_<tên>.trace.txt / .assessment.json / .sigma.yml, đúng quy ước mà
@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Optional
 
 from src.agent.assess import Assessment, assess
+from src.agent.chain_gen import ChainResult, generate_chains
 from src.agent.sigma_gen import SigmaResult, generate_rules
 from src.hunt.seeds import SeedCandidate
 
@@ -23,6 +24,7 @@ class HuntResult:
     trace_text: Optional[str] = None
     assessment: Optional[Assessment] = None
     sigma: Optional[SigmaResult] = None
+    chains: Optional[ChainResult] = None
     error: Optional[str] = None
     tokens_in: int = 0
     tokens_out: int = 0
@@ -48,10 +50,14 @@ def _save(result: HuntResult, llm, out_dir: str) -> None:
     if result.sigma and result.sigma.rules:
         with open(os.path.join(out_dir, f"{result.stem}.sigma.yml"), "w", encoding="utf-8") as f:
             f.write(result.sigma.yaml_text())
+    if result.chains and result.chains.rules:
+        with open(os.path.join(out_dir, f"{result.stem}.chain.yml"), "w", encoding="utf-8") as f:
+            f.write(result.chains.yaml_text())
 
 
 def hunt(tracer, llm, seeds: List[SeedCandidate], *, language: str = "Vietnamese", up: int = 5,
-         down: int = 3, window: int = 30, with_sigma: bool = True, out_dir: Optional[str] = None,
+         down: int = 3, window: int = 30, with_sigma: bool = True, with_chains: bool = True,
+         out_dir: Optional[str] = None,
          progress: Optional[Callable[[int, int, SeedCandidate], None]] = None) -> List[HuntResult]:
     results: List[HuntResult] = []
     for rank, seed in enumerate(seeds, 1):
@@ -65,6 +71,12 @@ def hunt(tracer, llm, seeds: List[SeedCandidate], *, language: str = "Vietnamese
             result.assessment = assess(result.trace_text, llm, language=language)
             if with_sigma and result.assessment.verdict in ("malicious", "suspicious"):
                 result.sigma = generate_rules(result.assessment, result.trace_text, llm)
+            if with_chains and result.assessment.verdict in ("malicious", "suspicious"):
+                try:
+                    result.chains = generate_chains(result.assessment, result.trace_text, llm)
+                except Exception as exc:  # noqa: BLE001 - lỗi sinh luật phối hợp không được làm mất kết quả thẩm định
+                    result.chains = ChainResult(rules=[], skipped_reason=f"lỗi khi sinh luật phối hợp: "
+                                                                          f"{type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 - một seed lỗi không được làm hỏng cả lần chạy
             result.error = f"{type(exc).__name__}: {exc}"
         result.tokens_in = llm.usage["input_tokens"] - before["input_tokens"]

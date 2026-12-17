@@ -4,7 +4,7 @@ r"""Lệnh MỘT BƯỚC: từ log Sysmon đến báo cáo thẩm định.
     python -m src.hunt.auto --log data\raw\x.jsonl --dry-run      # chỉ liệt kê seed, chưa gọi AI
 
 Các bước: (1) nạp log vào Neo4j -> (2) tự tìm seed đáng ngờ -> (3) AI thẩm định từng seed và sinh
-luật Sigma nếu độc hại -> (4) ghi báo cáo vào data/runs/<thời gian>/report.md.
+luật Sigma (đơn và phối hợp) nếu độc hại -> (4) ghi báo cáo vào data/runs/<thời gian>/report.md.
 
 Cần có sẵn: Neo4j đang chạy (docker compose up -d) và file .env (NEO4J_*, GEMINI_API_KEY).
 """
@@ -32,10 +32,11 @@ def summary_line(r: HuntResult) -> str:
     a = r.assessment
     techniques = ", ".join(t.id for t in a.techniques) or "-"
     head = f"#{r.rank} {r.seed.name}  {a.verdict.upper()} ({a.confidence})  {techniques}"
-    if r.sigma is not None and not r.sigma.rules:
-        return head + "  -> KHÔNG sinh được luật Sigma (xem lý do trong report.md)"
+    chains = len(r.chains.rules) if r.chains else 0
+    if r.sigma is not None and not r.sigma.rules and not chains:
+        return head + "  -> KHÔNG sinh được luật (xem lý do trong report.md)"
     rules = len(r.sigma.rules) if r.sigma else 0
-    return f"{head}  -> {rules} luật Sigma"
+    return f"{head}  -> {rules} luật đơn, {chains} luật phối hợp"
 
 
 def result_to_dict(r: HuntResult) -> dict:
@@ -49,6 +50,10 @@ def result_to_dict(r: HuntResult) -> dict:
             "skipped_reason": r.sigma.skipped_reason, "errors": r.sigma.errors,
             "rules": [{"yaml": x.yaml, "validated": x.validated, "warnings": x.warnings}
                       for x in r.sigma.rules]},
+        "chains": None if r.chains is None else {
+            "skipped_reason": r.chains.skipped_reason, "errors": r.chains.errors,
+            "rules": [{"yaml": x.yaml, "validated": x.validated, "warnings": x.warnings}
+                      for x in r.chains.rules]},
         "tokens": {"input": r.tokens_in, "output": r.tokens_out},
     }
 
@@ -70,7 +75,8 @@ def main() -> int:
     ap.add_argument("--keep-noise", action="store_true", help="không lọc nhiễu Registry đã biết")
     ap.add_argument("--min-score", type=int, default=4, help="điểm tối thiểu của seed (mặc định 4)")
     ap.add_argument("--max-seeds", type=int, default=10, help="số seed tối đa được thẩm định (mặc định 10)")
-    ap.add_argument("--no-sigma", action="store_true", help="không sinh luật Sigma")
+    ap.add_argument("--no-sigma", action="store_true", help="không sinh luật Sigma đơn")
+    ap.add_argument("--no-chains", action="store_true", help="không sinh luật phối hợp")
     ap.add_argument("--lang", default="Vietnamese")
     ap.add_argument("--out", default="data/runs", help="thư mục gốc lưu kết quả mỗi lần chạy")
     ap.add_argument("--model", default=None)
@@ -133,9 +139,11 @@ def main() -> int:
             print(f"      #{rank}  điểm {seed.score:>2}  {seed.name}  [{kinds}]")
 
         if args.dry_run:
-            calls = len(seeds) * (1 if args.no_sigma else 2)
+            per_seed = 1 + (0 if args.no_sigma else 1) + (0 if args.no_chains else 1)
+            calls = len(seeds) * per_seed
+            extra = (0 if args.no_sigma else 1) + (0 if args.no_chains else 1)
             print(f"\n[dry-run] Chạy thật sẽ gọi AI tối đa {calls} lần ({len(seeds)} lần thẩm định"
-                  f"{'' if args.no_sigma else ', cộng một lần sinh luật cho mỗi seed bị kết luận độc hại/đáng ngờ'}).")
+                  f"{'' if not extra else f', cộng {extra} lần sinh luật cho mỗi seed bị kết luận độc hại/đáng ngờ'}).")
             print("          Ước lượng từ các lần chạy thực tế: 1.600-7.500 token vào mỗi lần thẩm định.")
             return 0
 
@@ -148,7 +156,8 @@ def main() -> int:
         llm = LLMClient(model=args.model, timeout_seconds=args.timeout)
         print(f"[3/4] AI thẩm định ({llm.model}), kết quả lưu ở {run_dir}")
         results = hunt(
-            tracer, llm, seeds, language=args.lang, with_sigma=not args.no_sigma, out_dir=run_dir,
+            tracer, llm, seeds, language=args.lang, with_sigma=not args.no_sigma, with_chains=not args.no_chains,
+            out_dir=run_dir,
             progress=lambda rank, total, seed: print(f"      [{rank}/{total}] {seed.name} ...", flush=True))
     finally:
         tracer.close()

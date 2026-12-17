@@ -1,7 +1,7 @@
 """Tri thức tĩnh về Windows dùng chung cho: các "sự thật" trong trace, kiểm tra IoC có đặc trưng
 hay không, và kiểm tra luật Sigma. Chỉ dùng thư viện chuẩn để import ở đâu cũng được.
 
-Danh sách ở đây là điểm khởi đầu, hãy bổ sung theo dữ liệu thực tế của bạn.
+Danh sách ở đây bổ sung theo thực tế.
 """
 import ntpath
 import re

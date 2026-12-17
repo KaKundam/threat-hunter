@@ -3,14 +3,6 @@
 Phần còn lại của agent chỉ gọi `LLMClient.structured(...)`. Muốn đổi nhà cung cấp chỉ cần
 viết lại file này, giữ nguyên chữ ký hàm.
 
-Cấu hình trong .env (không commit lên git):
-    GEMINI_API_KEY=...                  # tạo tại Google AI Studio
-    GEMINI_MODEL=gemini-3.8-flash       # tùy chọn; đây cũng là giá trị mặc định
-    GEMINI_TIMEOUT_SECONDS=240          # tùy chọn: thời gian chờ mỗi yêu cầu (mặc định 240)
-    GEMINI_THINKING=                    # tùy chọn; bỏ trống = mặc định của mô hình. Đặt
-                                        # minimal|low|medium|high (dòng Gemini 3) hoặc một số
-                                        # nguyên = ngân sách token (dòng Gemini 2.5)
-
 Cách ép đầu ra có cấu trúc: dùng chế độ JSON schema của Gemini (response_mime_type =
 application/json kèm response_json_schema), nên `tool_name` và `tool_description` trong chữ ký
 hàm không được dùng ở đây (giữ lại để tương thích với các nhà cung cấp dùng function calling).

@@ -1,0 +1,64 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 8899,
+    "output_tokens": 2412
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình updater.exe là một bản sao đã được đổi tên của PowerShell, đang thực thi các mã lệnh độc hại từ thư mục Temp. Tiến trình này thực hiện kết nối mạng tới một máy chủ từ xa nhằm có khả năng tải xuống hoặc thực thi mã độc hại.",
+  "attack_chain": [
+    "P5 (PowerShell) được người dùng khởi chạy.",
+    "P5 thực thi P6 (updater.exe), vốn là một bản sao của PowerShell được đặt tên giả mạo.",
+    "P6 thực hiện lệnh Invoke-WebRequest để kết nối tới 192.168.150.1:8000 nhằm tải dữ liệu từ máy chủ C2."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đã tự đổi tên tệp thực thi của PowerShell để phục vụ mục đích kiểm thử hoặc quản trị hệ thống, tuy nhiên hành động này là rất bất thường."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "P6 (updater.exe) có cùng sha256 với P5 (powershell.exe) nhưng đang chạy từ thư mục Temp."
+    },
+    {
+      "id": "T1071.001",
+      "name": "Application Layer Protocol: Web Protocols",
+      "evidence": "P6 thực hiện lệnh Invoke-WebRequest để giao tiếp với địa chỉ IP bên ngoài thông qua cổng 8000."
+    },
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P6 sử dụng các câu lệnh PowerShell để thực thi hoạt động mạng."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "process_image",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Bản sao được đổi tên của powershell.exe thực thi từ thư mục Temp",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": null,
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "Địa chỉ IP máy chủ C2",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

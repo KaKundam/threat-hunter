@@ -1,0 +1,22 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 1884,
+    "output_tokens": 227
+  },
+  "verdict": "benign",
+  "confidence": "high",
+  "summary": "Tien trinh powershell da goi cong cu reg.exe de them mot khoa Run registry thiet lap notepad.exe tu dong chay khi dang nhap. Day la hanh vi thiet lap persistence co ban, tuy nhien trong bo du lieu nay, day chi la mot bai tap hoac kiem tra tinh nang thuc te khong chua ma doc hai.",
+  "attack_chain": [
+    "P5 khoi chay powershell tu explorer.exe.",
+    "P6 (reg.exe) duoc goi boi powershell de sua doi registry."
+  ],
+  "benign_explanations": [
+    "Nguoi dung hoac quan tri vien dang thuc hien kiem tra tinh nang tu khoi dong (persistence test) bang cach them mot ung dung vo hai nhu notepad.exe vao khoi dong."
+  ],
+  "techniques": [],
+  "iocs": [],
+  "warnings": []
+}

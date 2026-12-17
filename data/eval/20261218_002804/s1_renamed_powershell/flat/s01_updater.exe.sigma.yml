@@ -1,0 +1,48 @@
+title: Execution from Temp Directory via PowerShell Wrapper
+id: a097f20b-bc42-4f6b-accd-9ccc01cdc8e5
+status: experimental
+description: Detects executable files running from Temp directories that are spawned by PowerShell, which is often indicative of staged malicious scripts or dropper behaviour. (Auto-generated from a behaviour chain. The process P1 (updater.exe) executes from a user-writable Temp directory as noted in F1. Detecting files running from Temp, particularly when spawned by PowerShell, is a common indicator of malicious dropper activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+    ParentImage|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers that extract to Temp and execute via PowerShell scripts.
+level: high
+---
+title: PowerShell Network Activity via Invoke-WebRequest
+id: e316918a-d07c-4d72-9740-d5ddd9a6d7ff
+status: experimental
+description: Detects usage of Invoke-WebRequest in PowerShell command lines, which is commonly used for ingress tool transfer or beaconing. (Auto-generated from a behaviour chain. Process P1 uses PowerShell to fetch external content. This rule identifies the command-line usage of Invoke-WebRequest to detect T1105 Ingress Tool Transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - http
+  filter:
+    CommandLine|contains: ' -UseBasicParsing'
+  condition: selection and not filter
+falsepositives:
+- System administration scripts for internal software updates or repository access.
+level: medium

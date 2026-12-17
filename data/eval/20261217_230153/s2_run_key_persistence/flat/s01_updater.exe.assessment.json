@@ -1,0 +1,58 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 2448,
+    "output_tokens": 1139
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình updater.exe thực thi lệnh PowerShell để kết nối tới một máy chủ từ xa nhằm tải dữ liệu. Việc thực thi tệp thực thi từ thư mục Temp cùng với hành vi kết nối mạng đáng ngờ cho thấy dấu hiệu của mã độc.",
+  "attack_chain": [
+    "P1 (updater.exe) được khởi chạy từ thư mục Temp.",
+    "P1 thực thi lệnh Invoke-WebRequest để kết nối tới máy chủ 192.168.150.1 nhằm tải về nội dung từ xa."
+  ],
+  "benign_explanations": [
+    "Các chương trình cài đặt hoặc cập nhật phần mềm đôi khi sử dụng tệp thực thi trong thư mục Temp để tải xuống các bản cập nhật từ máy chủ hợp lệ."
+  ],
+  "techniques": [
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "updater.exe được thực thi thủ công từ thư mục người dùng ghi được (Temp)."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "Tiến trình P1 sử dụng Invoke-WebRequest để thiết lập kết nối mạng tới 192.168.150.1:8000."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P1",
+      "note": "Tệp tin thực thi chạy từ vị trí không tiêu chuẩn (Temp).",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P1",
+      "note": "Câu lệnh chứa hành vi tải xuống nội dung từ xa.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P1",
+      "note": "Máy chủ từ xa nhận kết nối từ tiến trình độc hại.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

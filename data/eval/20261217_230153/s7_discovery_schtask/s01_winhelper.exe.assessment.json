@@ -1,0 +1,56 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-fa0c-6b23-8501-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 5620,
+    "output_tokens": 1501
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình winhelper.exe thực thi từ thư mục Temp, tiến hành trinh sát hệ thống thông qua whoami và net user, đồng thời thiết lập cơ chế duy trì persistence bằng cách tạo một tác vụ định kỳ (Scheduled Task). Hành vi này cho thấy mục đích chiếm quyền và duy trì sự hiện diện trên hệ thống.",
+  "attack_chain": [
+    "P2 thực thi từ thư mục người dùng có thể ghi (Temp).",
+    "P2 thực thi các lệnh trinh sát hệ thống thông qua P3 (whoami) và P4/P6 (net user).",
+    "P2 thiết lập cơ chế duy trì qua P5 bằng cách tạo tác vụ LabChainTask chạy mỗi khi người dùng đăng nhập."
+  ],
+  "benign_explanations": [
+    "Các lệnh whoami, net user và schtasks là các công cụ quản trị hệ thống hợp lệ nếu được thực hiện bởi quản trị viên hoặc kịch bản quản trị hệ thống hợp pháp."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.003",
+      "name": "Command and Scripting Interpreter: Windows Command Shell",
+      "evidence": "P2 sử dụng tham số /c để thực thi chuỗi lệnh thông qua cmd."
+    },
+    {
+      "id": "T1082",
+      "name": "System Information Discovery",
+      "evidence": "P2 thực thi whoami và net user để thu thập thông tin tài khoản và người dùng hệ thống."
+    },
+    {
+      "id": "T1053.005",
+      "name": "Scheduled Task/Job: Scheduled Task",
+      "evidence": "P2 sử dụng schtasks để tạo một tác vụ định kỳ chạy khi đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\winhelper.exe",
+      "process": "P2",
+      "note": "Tệp tin thực thi từ thư mục người dùng tạm thời.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "schtasks /create /tn LabChainTask /tr C:\\Windows\\System32\\notepad.exe /sc onlogon /f",
+      "process": "P2",
+      "note": "Lệnh tạo tác vụ định kỳ để duy trì sự hiện diện.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

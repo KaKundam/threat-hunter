@@ -1,0 +1,43 @@
+title: Execution from User Writable Temp Directory
+id: 5b85060c-96d8-43b7-9540-640f29b3b97e
+status: experimental
+description: Detects executable files running from the user Temp directory, a common technique used by initial stage malware to drop and execute secondary payloads. (Auto-generated from a behaviour chain. The process winhelper.exe (P2) is identified running directly from a user-writable Temp directory (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Image|endswith: .exe
+  condition: selection
+falsepositives:
+- Legitimate installers or software updaters running from Temp folders.
+level: medium
+---
+title: Scheduled Task Creation from Non-Standard Process
+id: 5f0e2588-2fd0-42c9-8840-cbe7c04aa8bd
+status: experimental
+description: Detects the creation of scheduled tasks using schtasks.exe when the parent process is an executable originating from a non-system directory. (Auto-generated from a behaviour chain. The process schtasks.exe (P5) was spawned by an unauthorized temporary executable, indicating malicious persistence attempt.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1053.005
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains: /create
+  filter:
+    ParentImage|startswith:
+    - C:\Windows\System32\
+    - C:\Windows\SysWOW64\
+  condition: selection and not filter
+falsepositives:
+- Legitimate administrative tools or deployment scripts triggered by automation services.
+level: high

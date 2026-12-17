@@ -1,0 +1,46 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 8174,
+    "output_tokens": 1683
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P6 thực hiện hành động thêm khóa registry vào thư mục Run của người dùng để duy trì sự hiện diện. Hành động này được thực hiện thông qua PowerShell, cho thấy dấu hiệu của việc cài đặt persistence trái phép.",
+  "attack_chain": [
+    "P4 (explorer.exe) khởi chạy P5 (powershell.exe).",
+    "P5 (powershell.exe) thực thi lệnh gọi P6 (reg.exe).",
+    "P6 (reg.exe) thực hiện sửa đổi registry để thiết lập cơ chế tự khởi chạy (persistence) cho notepad.exe."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đang tự thực hiện cấu hình khởi động cho các ứng dụng tùy chỉnh hoặc công cụ kiểm thử."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực hiện lệnh thêm giá trị 'LabTest' vào registry key 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' để thực thi 'notepad.exe' khi người dùng đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P6",
+      "note": "Registry key được sửa đổi để thiết lập persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Windows\\system32\\reg.exe\" add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f",
+      "process": "P6",
+      "note": "Lệnh cụ thể được sử dụng để thiết lập cơ chế tự khởi chạy cho notepad.exe.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

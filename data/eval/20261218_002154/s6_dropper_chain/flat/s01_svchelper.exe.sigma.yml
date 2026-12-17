@@ -1,0 +1,43 @@
+title: Suspicious Executable Execution From Temp Directory
+id: 21b2b060-a575-45e6-b5a6-d5a1c3cf43ac
+status: experimental
+description: Detects executables running from user-writable Temp directories that involve command-line execution for network retrieval and registry persistence. (Auto-generated from a behaviour chain. P1 executes from a user-writable Temp folder (F1) and performs both tool transfer (via certutil) and registry persistence modification.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains|all:
+    - certutil
+    - Run
+  condition: selection
+falsepositives:
+- Legitimate software installers that use Temp for extraction and registry configuration.
+level: high
+---
+title: Registry Persistence Modification via Certutil Utility
+id: e0629c8e-f15c-4c6a-905b-9b30ec63b0ea
+status: experimental
+description: Detects the modification of user Run keys in the registry initiated by processes that invoke Certutil for file downloads. (Auto-generated from a behaviour chain. P1 modifies the Run registry key to ensure persistence for the downloaded malicious payload.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Legitimate self-updating applications or installers.
+level: high

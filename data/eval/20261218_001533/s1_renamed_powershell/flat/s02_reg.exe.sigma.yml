@@ -1,0 +1,41 @@
+title: Registry Run Key Modification via Reg.exe
+id: 732ff07f-6cf6-4000-861c-02bc5d493a99
+status: experimental
+description: Detects modification of Registry Run keys commonly used for persistence via the reg.exe utility. (Auto-generated from a behaviour chain. Persistence is achieved via registry modification as seen in P1 (reg.exe) writing to the CurrentVersion\Run path, a classic technique for autostart execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers performing setup tasks that create run keys.
+level: medium
+---
+title: Reg.exe Invocation by PowerShell
+id: 3eb65775-5603-4e01-aa46-3f76090d5eee
+status: experimental
+description: Detects the execution of reg.exe by PowerShell, which is often used in automated persistence setup scripts. (Auto-generated from a behaviour chain. The process P1 (reg.exe) was spawned by PowerShell to modify a registry key, indicating scripted persistence modification.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    ParentImage|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  condition: selection
+falsepositives:
+- Administrative automation scripts and system management tools.
+level: medium

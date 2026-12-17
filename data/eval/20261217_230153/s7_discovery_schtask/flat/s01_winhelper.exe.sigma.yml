@@ -1,0 +1,49 @@
+title: Suspicious Persistence via Scheduled Task Creation
+id: a48d23bc-ef95-4597-9066-ddff8a437050
+status: experimental
+description: Detects the creation of a scheduled task from a non-standard file path, often used for persistence. (Auto-generated from a behaviour chain. P1 executes from the Temp folder (F1) and attempts to establish persistence via schtasks. Identifying scheduled task creation triggered by processes in user-writable locations is a high-confidence indicator of malicious activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image: C:\Windows\System32\schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+    ParentImage|contains:
+    - \Temp\
+    - \Users\Public\
+    - \AppData\
+  condition: selection
+falsepositives:
+- Legitimate installers or software updaters that run from temporary folders.
+level: high
+---
+title: System Discovery Commands from Temporary Directory
+id: c196b65a-a045-44d5-a3af-115f56d24284
+status: experimental
+description: Detects common system enumeration commands executed from a user temporary directory. (Auto-generated from a behaviour chain. P1 resides in the Temp folder (F1) and executes commands used for reconnaissance. Discovery activity originating from writable folders is characteristic of initial staging behavior.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1082
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \Temp\
+    - \AppData\
+    CommandLine|contains|all:
+    - whoami
+    - net
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts running from user-specific locations.
+level: medium

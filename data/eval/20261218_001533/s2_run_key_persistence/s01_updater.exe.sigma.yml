@@ -1,0 +1,43 @@
+title: Renamed PowerShell Executable Execution
+id: f9cd2b8a-f79e-4800-a9d1-20f4fd95bfd5
+status: experimental
+description: Detects instances where a process is executed from a user-writable directory (Temp) but shares the SHA256 hash of the legitimate PowerShell binary, indicating masquerading. (Auto-generated from a behaviour chain. P6 is a renamed copy of the legitimate PowerShell binary (F1) executing from a user-writable Temp folder (F2), which is characteristic of masquerading.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate installers or software packaging that bundle PowerShell with a custom name in a temporary directory.
+level: high
+---
+title: Network Connection from PowerShell Command Line
+id: 4075152e-9318-42b2-a6aa-58478b48cc7c
+status: experimental
+description: Detects PowerShell processes initiating network connections when launched from user-writable directories, often used to fetch payloads. (Auto-generated from a behaviour chain. P6 executed from a Temp directory and initiated a network connection (F2) using an Invoke-WebRequest command line.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1071.001
+- attack.t1059.001
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Legitimate software updaters or installers that use PowerShell scripts within temporary folders to perform web requests.
+level: medium

@@ -1,0 +1,45 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 930
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình reg.exe được gọi thông qua PowerShell để tạo một khóa Registry Run, cho phép tự động chạy notepad.exe mỗi khi người dùng đăng nhập. Đây là kỹ thuật phổ biến nhằm duy trì sự hiện diện (persistence) trong hệ thống.",
+  "attack_chain": [
+    "P1 (reg.exe) được thực thi bởi một tiến trình PowerShell.",
+    "P1 thực hiện ghi giá trị vào khóa Registry Run để thiết lập cơ chế tự khởi chạy chương trình khi đăng nhập."
+  ],
+  "benign_explanations": [
+    "Việc ghi vào khóa Registry Run đôi khi được sử dụng bởi các ứng dụng hợp lệ để thiết lập tự khởi động, mặc dù trường hợp này đáng ngờ do được gọi từ lệnh PowerShell thủ công."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 đã thêm giá trị 'LabTest' vào 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' để thực thi notepad.exe khi đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Khóa Registry bị sửa đổi để thiết lập cơ chế khởi động cùng hệ thống.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị Registry được tạo để kích hoạt notepad.exe.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

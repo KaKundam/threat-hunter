@@ -1,0 +1,42 @@
+title: Suspicious Execution from User Temp Directory
+id: 60492b79-daa5-4a8d-961b-583d9604c878
+status: experimental
+description: Detects executable files running from the user temporary directory, which is a common location for droppers and secondary stage payloads. (Auto-generated from a behaviour chain. P2 runs from a user-writable Temp directory as stated in F1, a pattern typical for initial stage malware.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Image|endswith: .exe
+  condition: selection
+falsepositives:
+- Legitimate software installers running from Temp folders.
+level: medium
+---
+title: Persistence via Scheduled Task Creation
+id: 403dce3b-a1f6-409c-8272-99f5da6e880f
+status: experimental
+description: Detects the creation of scheduled tasks using schtasks.exe. Often used by attackers to maintain persistence. (Auto-generated from a behaviour chain. The process P5 performs persistence by registering a task, identified by the command line structure.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- System administrators managing tasks.
+- Legitimate software updates creating tasks.
+level: medium

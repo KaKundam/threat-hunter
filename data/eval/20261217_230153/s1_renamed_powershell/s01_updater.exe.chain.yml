@@ -1,0 +1,60 @@
+title: 'Suspicious Renamed PowerShell Execution from Temp Directory - step 1: Anchor process execution from Temp'
+id: 95568d7e-4219-4031-a1d2-5367bd8de8ce
+name: suspicious_renamed_powershell_execution__856cae_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains: Invoke-WebRequest
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Renamed PowerShell Execution from Temp Directory - step 2: Anchor network connection to suspicious IP'
+id: 64f31977-f683-4000-8261-df25d3e2e3c0
+name: suspicious_renamed_powershell_execution__856cae_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    DestinationIp|re: ^192\.168\.150\.1$
+    DestinationPort: '8000'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Renamed PowerShell Execution from Temp Directory
+id: 041c6b48-bafa-466f-9378-ce64b8bf6f2b
+name: suspicious_renamed_powershell_execution__856cae_chain
+status: experimental
+description: Detects a process running from a temporary directory with the same hash as legitimate PowerShell, followed by a network connection to a remote server, indicative of masquerading and C2 activity. (Auto-generated correlation rule. P6 is a renamed copy of PowerShell (F1) executing from a user-writable location (F2) and immediately initiates network communication, which is highly indicative of malicious activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1036.003
+- attack.t1059.001
+- attack.t1071.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_renamed_powershell_execution__856cae_step1
+  - suspicious_renamed_powershell_execution__856cae_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative tools or installers executing from temporary paths using similar commands.
+level: high

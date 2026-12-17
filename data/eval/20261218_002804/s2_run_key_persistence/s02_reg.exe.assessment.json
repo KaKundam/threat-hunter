@@ -1,0 +1,42 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 5746,
+    "output_tokens": 1016
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Process P6 được thực thi thông qua PowerShell (P5) để tạo một khóa Run registry. Hành vi này thiết lập tính năng duy trì sự hiện diện bằng cách tự động chạy notepad.exe mỗi khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P4 khởi chạy PowerShell (P5).",
+    "P5 thực thi reg.exe (P6) để sửa đổi registry run key.",
+    "P6 tạo mục khởi động mới LabTest trỏ tới notepad.exe trong registry."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đang thiết lập một kịch bản kiểm thử cục bộ hoặc cấu hình tự động cho các ứng dụng tin cậy."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực hiện thêm một giá trị mới vào khóa registry HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để thực thi tệp tin khi khởi động."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_value",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest",
+      "process": "P6",
+      "note": "Tạo mục khởi động mới cho notepad.exe",
+      "grounded": false,
+      "specific": true
+    }
+  ],
+  "warnings": [
+    "IoC không có trong dữ liệu trace: registry_value = HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest",
+    "IoC không có trong dữ liệu trace: registry_value = HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest",
+    "IoC không có trong dữ liệu trace: registry_value = HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest"
+  ]
+}

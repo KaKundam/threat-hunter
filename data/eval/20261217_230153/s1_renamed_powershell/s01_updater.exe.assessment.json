@@ -1,0 +1,64 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 6635,
+    "output_tokens": 1850
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P6 là một bản sao đã được đổi tên của powershell.exe, chạy từ thư mục Temp của người dùng. Tiến trình này thực hiện kết nối mạng ra ngoài để tải về hoặc truyền dữ liệu, một hành vi đặc trưng của các đoạn mã độc hại ẩn mình.",
+  "attack_chain": [
+    "P5 thực thi dưới quyền người dùng từ desktop.",
+    "P6 (bản sao của powershell.exe) được thực thi từ thư mục Temp với đối số lệnh thực hiện Invoke-WebRequest tới địa chỉ IP nội bộ.",
+    "P6 kết nối đến địa chỉ 192.168.150.1 qua cổng 8000."
+  ],
+  "benign_explanations": [
+    "Đôi khi các ứng dụng hợp lệ có thể sử dụng cơ chế sao chép PowerShell để thực thi các tác vụ tự động hóa hoặc cập nhật phần mềm, mặc dù việc này không tuân theo các quy ước bảo mật tiêu chuẩn."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "P6 là một bản sao của powershell.exe nhưng có tên là updater.exe được đặt trong thư mục Temp."
+    },
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P6 sử dụng lệnh Invoke-WebRequest để thực hiện các yêu cầu HTTP thông qua môi trường PowerShell."
+    },
+    {
+      "id": "T1071.001",
+      "name": "Application Layer Protocol: Web Protocols",
+      "evidence": "P6 thực hiện kết nối HTTP tới IP 192.168.150.1 trên cổng 8000."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "process_image",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Tiến trình chạy từ thư mục tạm với tên giả mạo.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": "Lệnh thực thi chứa kết nối mạng đáng ngờ.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "Địa chỉ IP đích mà tiến trình độc hại kết nối tới.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

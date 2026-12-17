@@ -1,0 +1,20 @@
+title: Suspicious Registry Run Key Modification
+id: 5dc4c613-2295-470b-9a6f-e3829a4f84cd
+status: experimental
+description: Detects modifications to registry run keys frequently used for persistence. This rule specifically identifies the use of the reg.exe utility to add entries to the Run key in the current user hive. (Auto-generated from a behaviour chain. The process P6 (reg.exe) was observed modifying the HKCU Run key to achieve persistence, which is a common indicator of malicious activity when performed by command-line utilities.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate installation scripts
+- User-defined startup applications
+level: medium

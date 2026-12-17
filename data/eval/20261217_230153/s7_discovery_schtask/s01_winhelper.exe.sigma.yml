@@ -1,0 +1,43 @@
+title: Execution from Suspicious Temporary Directory
+id: c6a17458-b7c5-413a-afc6-0b4efe05d068
+status: experimental
+description: Detects processes executing from typical user temporary directories, often used by droppers to execute malicious payloads. (Auto-generated from a behaviour chain. Process P2 (winhelper.exe) is executing from a user-writable Temp directory (F1), which is a common indicator of malicious stage-one execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1059.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  condition: selection
+falsepositives:
+- Legitimate software installers running from Temp folders.
+level: medium
+---
+title: Scheduled Task Persistence Creation via Command Line
+id: 5f20782b-ffe7-4afb-b7ed-dd6fe6ec7c5b
+status: experimental
+description: Detects the creation of scheduled tasks using the command line utility, specifically looking for attempts to establish persistence or run commands. (Auto-generated from a behaviour chain. Process P5 (schtasks.exe) is being invoked by P2 (winhelper.exe) to create a persistent task, indicating potential malicious persistence setup.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1053.005
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Administrative scripts performing legitimate maintenance.
+- System management software deployment tools.
+level: high

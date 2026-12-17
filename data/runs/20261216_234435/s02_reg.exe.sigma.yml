@@ -1,0 +1,19 @@
+title: Persistence via Registry Run Keys Modification
+id: 94958699-a81b-4542-bcb4-da5df672cd8e
+status: experimental
+description: Detects the modification of user-level registry Run keys using reg.exe, which is a common technique for establishing persistence. (Auto-generated from a behaviour chain. The rule monitors registry write operations to Run keys performed by reg.exe (P6). This technique allows an attacker to ensure malicious code runs automatically upon user login.)
+author: threat-hunter (auto-generated)
+date: 2026/12/16
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers that register an autostart entry for the current user during installation.
+level: medium

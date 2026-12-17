@@ -1,0 +1,87 @@
+title: 'Malicious Process Executing System Discovery and Persistence - step 1: Suspicious process runs from Temp'
+id: e69ddcca-c1b0-4967-86e5-3179794320a1
+name: malicious_process_executing_system_disco_c87e15_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Malicious Process Executing System Discovery and Persistence - step 2: Process performs system discovery'
+id: 7a6261a1-9dd8-48f0-928f-31f602e3c0d0
+name: malicious_process_executing_system_disco_c87e15_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \whoami.exe
+    - \net.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Malicious Process Executing System Discovery and Persistence - step 3: Process creates a scheduled task'
+id: c425544a-e13e-4475-a2d4-f0714c5c0628
+name: malicious_process_executing_system_disco_c87e15_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains:
+    - /create
+    - /tn
+    - /tr
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Malicious Process Executing System Discovery and Persistence
+id: 68d36f89-9fbd-4c10-a439-d1fc2b9a3f0b
+name: malicious_process_executing_system_disco_c87e15_chain
+status: experimental
+description: Detects a suspicious process running from a temporary directory that executes enumeration commands followed by the creation of a scheduled task. (Auto-generated correlation rule. The anchor process runs from a non-standard, user-writable directory (Temp) and subsequently spawns system binaries to perform discovery (whoami, net) and establish persistence via a scheduled task.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1082
+- attack.t1053.005
+correlation:
+  type: temporal_ordered
+  rules:
+  - malicious_process_executing_system_disco_c87e15_step1
+  - malicious_process_executing_system_disco_c87e15_step2
+  - malicious_process_executing_system_disco_c87e15_step3
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      malicious_process_executing_system_disco_c87e15_step1: ProcessGuid
+      malicious_process_executing_system_disco_c87e15_step2: ParentProcessGuid
+      malicious_process_executing_system_disco_c87e15_step3: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative scripts running from temp folders
+level: high

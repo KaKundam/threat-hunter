@@ -1,0 +1,88 @@
+title: 'Suspicious Process from Temp Folder Performing System Discovery and Persistence - step 1: Process starts from Temp'
+id: aff57c7f-8d51-4133-9e9c-65b66642a3d6
+name: suspicious_process_from_temp_folder_perf_d608aa_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Process from Temp Folder Performing System Discovery and Persistence - step 2: Anchor spawns system discovery'
+id: b4a0e635-b1bb-4a19-98a6-a6277399c5ca
+name: suspicious_process_from_temp_folder_perf_d608aa_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \whoami.exe
+    - \net.exe
+    - \net1.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Process from Temp Folder Performing System Discovery and Persistence - step 3: Anchor creates scheduled task'
+id: c4b05d3a-491d-4374-81b3-7ae14976b307
+name: suspicious_process_from_temp_folder_perf_d608aa_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Process from Temp Folder Performing System Discovery and Persistence
+id: 6e1d326b-5ccb-4ea6-9eec-81551b3dd795
+name: suspicious_process_from_temp_folder_perf_d608aa_chain
+status: experimental
+description: An executable located in a temporary directory spawns system discovery tools (whoami, net) and schedules a task for persistence. (Auto-generated correlation rule. P2 runs from a user-writable Temp folder and subsequently spawns P3, P4, and P5. This combination of execution from a non-standard location followed by immediate system enumeration and task scheduling is indicative of malicious activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+- attack.t1082
+- attack.t1105
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_process_from_temp_folder_perf_d608aa_step1
+  - suspicious_process_from_temp_folder_perf_d608aa_step2
+  - suspicious_process_from_temp_folder_perf_d608aa_step3
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_process_from_temp_folder_perf_d608aa_step1: ProcessGuid
+      suspicious_process_from_temp_folder_perf_d608aa_step2: ParentProcessGuid
+      suspicious_process_from_temp_folder_perf_d608aa_step3: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative installers running from temp directories.
+level: high

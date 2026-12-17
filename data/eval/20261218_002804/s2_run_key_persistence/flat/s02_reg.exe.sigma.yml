@@ -1,0 +1,42 @@
+title: Registry Run Key Modification via Reg.exe
+id: ff4624b5-1242-44ec-b19f-ac50f049e79c
+status: experimental
+description: Detects modification of Windows Run registry keys using the reg.exe utility, often used for persistence. (Auto-generated from a behaviour chain. P1 (reg.exe) is modifying a persistence-related registry key (HKCU Run) to ensure automatic execution, which matches T1547.001.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers performing configuration at install time.
+level: medium
+---
+title: Suspicious Registry Modification via PowerShell
+id: 9e502de2-a1fa-400e-90df-0ed647f16793
+status: experimental
+description: Detects the use of reg.exe spawned by PowerShell to modify common persistence registry keys. (Auto-generated from a behaviour chain. The fact that a child process (P1) invoked by PowerShell is modifying the registry to create a Run key suggests automated malicious persistence.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    ParentImage|endswith: \powershell.exe
+    CommandLine|contains|all:
+    - reg.exe
+    - add
+    - Run
+  condition: selection
+falsepositives:
+- System administrators managing persistent tasks via automated scripts.
+level: high

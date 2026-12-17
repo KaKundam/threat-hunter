@@ -89,6 +89,7 @@ class ProcInfo:
     pid: Optional[int] = None
     depth: int = 0                      # <0: tổ tiên, 0: seed, >0: hậu duệ
     parent_key: Optional[str] = None
+    parent_fields: Optional[str] = None  # chỉ dùng cho bản log phẳng: trường Parent* của chính sự kiện tạo tiến trình
 
 
 @dataclass
@@ -162,6 +163,8 @@ class TraceResult:
             lines.append(f"    cmd  : {_clean_text(p.command_line, max_cmd)}")
             if p.sha256:
                 lines.append(f"    sha256: {p.sha256}")
+            if p.parent_fields:
+                lines.append(f"    parent fields of the creation event: {_clean_text(p.parent_fields, max_cmd * 2)}")
             if p.stub:
                 lines.append("    note : no creation event (started before logging began)")
 

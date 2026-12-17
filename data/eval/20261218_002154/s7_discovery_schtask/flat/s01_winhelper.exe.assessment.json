@@ -1,0 +1,56 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-fa0c-6b23-8501-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 2201,
+    "output_tokens": 998
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình winhelper.exe thực thi từ thư mục tạm và thực hiện các lệnh thu thập thông tin hệ thống. Nó cũng cố gắng duy trì sự hiện diện bằng cách tạo một tác vụ định kỳ sử dụng schtasks.",
+  "attack_chain": [
+    "P1 (winhelper.exe) được khởi chạy từ thư mục tạm.",
+    "P1 thực thi lệnh whoami và net user để liệt kê thông tin người dùng và tài khoản.",
+    "P1 sử dụng schtasks để tạo một tác vụ bền vững (persistence) có tên LabChainTask."
+  ],
+  "benign_explanations": [
+    "Không có, hành vi này thể hiện rõ ràng ý đồ thực thi mã độc và thiết lập duy trì."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.003",
+      "name": "Command and Scripting Interpreter: Windows Command Shell",
+      "evidence": "P1 thực thi các lệnh hệ thống whoami, net user và schtasks thông qua shell."
+    },
+    {
+      "id": "T1053.005",
+      "name": "Scheduled Task/Job: Scheduled Task",
+      "evidence": "P1 sử dụng lệnh schtasks /create để tạo một tác vụ LabChainTask."
+    },
+    {
+      "id": "T1082",
+      "name": "System Information Discovery",
+      "evidence": "Sử dụng whoami /all và net user để liệt kê chi tiết cấu hình người dùng."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\winhelper.exe",
+      "process": "P1",
+      "note": "Tệp tin thực thi mã độc nằm trong thư mục tạm.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "schtasks /create /tn LabChainTask /tr C:\\Windows\\System32\\notepad.exe /sc onlogon /f",
+      "process": "P1",
+      "note": "Lệnh dùng để tạo tác vụ duy trì bền vững.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

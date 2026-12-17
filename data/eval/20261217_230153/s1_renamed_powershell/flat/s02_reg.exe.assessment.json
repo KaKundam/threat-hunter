@@ -1,0 +1,44 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 674
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình reg.exe đã được PowerShell gọi để thiết lập khóa Run trong registry. Hành động này tạo ra cơ chế duy trì quyền truy cập (persistence) cho notepad.exe khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P1 (reg.exe) được kích hoạt bởi PowerShell để sửa đổi registry nhằm tạo cơ chế persistence."
+  ],
+  "benign_explanations": [
+    "Việc ghi vào khóa Run có thể là hành động hợp pháp của các trình cài đặt phần mềm, tuy nhiên việc sử dụng reg.exe trực tiếp qua dòng lệnh PowerShell trong ngữ cảnh này là dấu hiệu đáng ngờ."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "reg.exe đã thực hiện lệnh 'add' vào khóa registry HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để khởi chạy notepad.exe."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Khóa registry được sửa đổi để tạo cơ chế duy trì quyền truy cập (persistence).",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị registry được tạo để chứa đường dẫn ứng dụng khởi chạy cùng Windows.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,51 @@
+title: Suspicious Execution from Temp Directory
+id: 46d59d1b-dccf-429c-bd6e-a987fc3f9082
+status: experimental
+description: Detects executable files running from Temp folders while initiating network connections, a common pattern for dropper and stage downloaders. (Auto-generated from a behaviour chain. Process P1 (updater.exe) was identified running from an untrusted user-writable location (Temp) executing PowerShell web requests (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains:
+    - Invoke-WebRequest
+    - WebRequest
+    - IEX
+    - Net.WebClient
+  condition: selection
+falsepositives:
+- Legitimate software installers using Temp folder for initial deployment.
+level: medium
+---
+title: PowerShell Web Request from Non-Standard Binary
+id: 54f46029-96b1-429a-ab8e-ad751e5425ee
+status: experimental
+description: Detects binaries not related to PowerShell spawning processes that execute network-related PowerShell commands. (Auto-generated from a behaviour chain. Process P1 demonstrates suspicious execution of web retrieval commands using PowerShell syntax from a non-standard executable file.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - http
+  filter:
+    Image|contains:
+    - powershell.exe
+    - pwsh.exe
+  condition: selection and not filter
+falsepositives:
+- System administration tools using PowerShell integration.
+level: high

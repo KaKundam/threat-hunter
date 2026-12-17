@@ -1,0 +1,44 @@
+title: Renamed PowerShell Running from Temp Directory
+id: aa2b04fc-6cc6-46ef-94c0-833c16c0290d
+status: experimental
+description: Detects instances of PowerShell being executed from temporary directories with a non-standard name, commonly used to evade simple path-based detection. (Auto-generated from a behaviour chain. P6 is a renamed copy of powershell.exe (F1) executing from a user-writable temp directory (F2).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+    Image|contains: \Temp\
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate administrative scripts executed from temp folders that have not been renamed (though this is discouraged).
+level: high
+---
+title: Powershell Executing Network Requests via Renamed Binary
+id: 1fee16eb-48f0-4bf0-b908-e6d263a1a925
+status: experimental
+description: Detects a renamed PowerShell binary executing network commands via Invoke-WebRequest, indicative of malicious download activity. (Auto-generated from a behaviour chain. P6 (updater.exe) uses PowerShell command line flags to initiate external network connections from a temp folder.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+- attack.t1071.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - -c
+    Image|contains: \Temp\
+  condition: selection
+falsepositives:
+- Deployment scripts running from temporary staging locations.
+level: high

@@ -1,0 +1,19 @@
+title: Suspicious Registry Run Key Modification via Reg.exe
+id: 5b779267-6252-404e-a6c4-eaf2d702310c
+status: experimental
+description: Detects modification of the Windows Run registry key used for persistence by the reg.exe utility. (Auto-generated from a behaviour chain. The process reg.exe (P6) is directly interacting with the user-level Run key to establish persistence, which is a common indicator of malicious activity when executed by standard user processes.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers adding startup entries during setup
+level: medium

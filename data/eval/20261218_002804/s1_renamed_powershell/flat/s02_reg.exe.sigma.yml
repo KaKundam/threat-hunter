@@ -1,0 +1,48 @@
+title: Registry Run Key Persistence Modification
+id: c10d6116-fd45-48f2-9151-f0bd40f536f1
+status: experimental
+description: Detects modification of registry run keys used for persistence via command line tools. (Auto-generated from a behaviour chain. The process reg.exe was observed modifying the HKCU Run registry key to establish persistence. This rule monitors for any process writing to these specific keys.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+    - \Software\Microsoft\Windows\CurrentVersion\Run
+    - \Software\Microsoft\Windows\CurrentVersion\RunOnce
+  condition: selection
+falsepositives:
+- Legitimate administrative software installations.
+- System configuration management tools.
+level: medium
+---
+title: Registry Persistence via PowerShell
+id: 51988267-5d32-437d-b896-8c7ef24111b0
+status: experimental
+description: Detects instances where PowerShell is used to modify persistence-related registry keys. (Auto-generated from a behaviour chain. The behaviour chain showed PowerShell spawning reg.exe to modify Run keys. Monitoring the creation of reg.exe by PowerShell targeting these keys is a high-fidelity signal.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \reg.exe
+    - \regsvr32.exe
+    ParentImage|contains:
+    - powershell.exe
+    - pwsh.exe
+    CommandLine|contains:
+    - add
+    - HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Legitimate automated maintenance scripts if signed and known.
+level: high

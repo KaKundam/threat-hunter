@@ -1,0 +1,19 @@
+title: Persistence via Registry Run Keys Modification
+id: 0f0d06f9-30da-4f72-943e-4082cefc0266
+status: experimental
+description: Detects the addition of a registry value under the Run key via reg.exe, which is a common persistence technique. (Auto-generated from a behaviour chain. P1 (reg.exe) is modifying the 'Run' registry key to establish persistence. This pattern of reg.exe writing to autorun keys is a classic indicator of malicious software installing itself for execution at logon.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers adding startup entries.
+level: medium

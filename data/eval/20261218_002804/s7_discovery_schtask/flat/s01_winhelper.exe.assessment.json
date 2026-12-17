@@ -1,0 +1,50 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-fa0c-6b23-8501-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 2166,
+    "output_tokens": 1045
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình winhelper.exe thực thi từ thư mục tạm và cố gắng thiết lập duy trì hệ thống bằng cách tạo một tác vụ định kỳ (scheduled task). Các lệnh được thực thi bao gồm thu thập thông tin người dùng và cấu hình hệ thống, cho thấy hành vi của phần mềm độc hại.",
+  "attack_chain": [
+    "P1 (winhelper.exe) thực thi các lệnh liệt kê thông tin hệ thống (whoami, net user).",
+    "P1 (winhelper.exe) tạo một tác vụ duy trì mới thông qua schtasks."
+  ],
+  "benign_explanations": [
+    "Không có, hành vi tạo tác vụ tự động từ một tiến trình thực thi trong thư mục Temp không phải là hoạt động bình thường của ứng dụng hợp pháp."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Scheduled Task",
+      "evidence": "P1 thực thi lệnh schtasks /create /tn LabChainTask /tr C:\\Windows\\System32\\notepad.exe /sc onlogon /f để đảm bảo notepad.exe chạy mỗi khi người dùng đăng nhập."
+    },
+    {
+      "id": "T1082",
+      "name": "System Information Discovery",
+      "evidence": "P1 thực thi whoami /all và net user để thu thập thông tin người dùng và tài khoản hệ thống."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\winhelper.exe",
+      "process": "P1",
+      "note": "Tiến trình độc hại chạy từ thư mục người dùng có thể ghi.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "schtasks /create /tn LabChainTask /tr C:\\Windows\\System32\\notepad.exe /sc onlogon /f",
+      "process": "P1",
+      "note": "Lệnh tạo tác vụ duy trì hệ thống.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

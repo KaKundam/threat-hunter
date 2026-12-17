@@ -1,0 +1,63 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 2484,
+    "output_tokens": 1300
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P1 (updater.exe) được thực thi từ thư mục tạm Temp và thực hiện kết nối mạng ra ngoài để tải về hoặc truyền tải dữ liệu thông qua lệnh PowerShell. Việc đặt tên tệp thực thi là updater.exe trong thư mục tạm là hành vi điển hình của mã độc nhằm che giấu nguồn gốc và duy trì quyền truy cập.",
+  "attack_chain": [
+    "P1 (updater.exe) được thực thi từ đường dẫn người dùng có thể ghi (Temp folder).",
+    "P1 khởi tạo một kết nối mạng ra địa chỉ IP bên ngoài 192.168.150.1:8000 để thực thi lệnh Invoke-WebRequest."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đã tự chạy một tập lệnh tự động cập nhật phần mềm hợp lệ, tuy nhiên, việc thực thi từ Temp với hành vi truy vấn web không thông thường cho các ứng dụng tin cậy."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P1 thực thi lệnh Invoke-WebRequest thông qua tham số dòng lệnh."
+    },
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "Tệp thực thi updater.exe được chạy từ thư mục Temp của người dùng."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "P1 thực hiện kết nối TCP tới 192.168.150.1:8000 để tải dữ liệu."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P1",
+      "note": "Tệp tin thực thi mã độc chạy từ thư mục Temp.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P1",
+      "note": "Dòng lệnh thực thi có chứa lệnh tải xuống từ máy chủ từ xa.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P1",
+      "note": "Địa chỉ IP máy chủ C2 nhận kết nối từ P1.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

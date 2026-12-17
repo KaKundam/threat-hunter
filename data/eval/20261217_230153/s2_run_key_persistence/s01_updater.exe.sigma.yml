@@ -1,0 +1,47 @@
+title: Renamed PowerShell Execution from Temp Directory
+id: d4e43691-90c3-4c27-a504-179c5a068e70
+status: experimental
+description: Detects a renamed version of powershell.exe being executed from the Temp folder. (Auto-generated from a behaviour chain. Process P6 is identified as a renamed powershell.exe binary (F1) executing from a user-writable Temp folder (F2).)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1036.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+    Image|contains: \Temp\
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installers that bundle renamed binaries, which is rare.
+level: high
+---
+title: PowerShell Script Execution via Masqueraded Binary
+id: b9fe1322-2418-4cdd-bfd5-69904ecc81de
+status: experimental
+description: Detects execution of PowerShell commands by a process that is not the legitimate PowerShell executable. (Auto-generated from a behaviour chain. Process P6 uses PowerShell syntax (Invoke-WebRequest) to perform network activity while masquerading as another application name.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1059.001
+- attack.t1071.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - -UseBasicParsing
+  filter:
+    Image|contains:
+    - \WindowsPowerShell\v1.0\powershell.exe
+    - \Windows\System32\WindowsPowerShell\v1.0\powershell_ise.exe
+  condition: selection and not filter
+falsepositives:
+- Automated scripts running from custom management tools.
+level: medium

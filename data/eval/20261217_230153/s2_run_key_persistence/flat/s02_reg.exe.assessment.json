@@ -1,0 +1,44 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 928
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P1 thực hiện ghi giá trị vào khóa Run của registry, thiết lập một chương trình tự động khởi chạy cùng hệ thống (Persistence). Hành vi này nhằm mục đích duy trì sự hiện diện của phần mềm độc hại sau khi khởi động lại máy.",
+  "attack_chain": [
+    "P1 sử dụng lệnh 'reg add' để sửa đổi registry tại thư mục khởi động tự động."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đang thiết lập một ứng dụng cần thiết để chạy cùng hệ thống thông qua dòng lệnh thay vì sử dụng giao diện đồ họa."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 thực hiện ghi giá trị vào khóa registry HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để thực thi notepad.exe mỗi khi đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Khóa registry bị sửa đổi để thiết lập persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị mới được tạo trong khóa Run.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

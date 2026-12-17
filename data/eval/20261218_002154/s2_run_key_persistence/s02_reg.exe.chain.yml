@@ -1,0 +1,65 @@
+title: 'Suspicious Registry Modification via Shell - step 1: Process starts an interactive shell'
+id: 229d6734-08fa-4630-97dd-22e19e42487d
+name: suspicious_registry_modification_via_she_beb25d_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \powershell.exe
+    - \cmd.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Registry Modification via Shell - step 2: Anchor spawns reg.exe to modify Run key'
+id: c883a469-0369-4383-80d2-4529cf607461
+name: suspicious_registry_modification_via_she_beb25d_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains|all:
+    - add
+    - \Software\Microsoft\Windows\CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Registry Modification via Shell
+id: c244c7e5-1721-4697-9d4a-f6f9079f681e
+name: suspicious_registry_modification_via_she_beb25d_chain
+status: experimental
+description: Detects an interactive shell process spawning reg.exe to modify a persistence-related registry Run key. (Auto-generated correlation rule. The anchor P5 (powershell.exe) creates P6 (reg.exe) to inject an entry into the user Run registry hive, which is a common persistence mechanism.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_registry_modification_via_she_beb25d_step1
+  - suspicious_registry_modification_via_she_beb25d_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_registry_modification_via_she_beb25d_step1: ProcessGuid
+      suspicious_registry_modification_via_she_beb25d_step2: ParentProcessGuid
+  timespan: 2m
+falsepositives:
+- Legitimate administrative scripts performing startup configurations.
+level: medium

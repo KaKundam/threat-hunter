@@ -1,0 +1,62 @@
+title: 'Suspicious PowerShell Instance Execution from Temp - step 1: Renamed PowerShell execution from Temp'
+id: 3dd7d629-4510-4ec4-b862-587cf32e7a07
+name: suspicious_powershell_instance_execution_7544fd_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains:
+    - Invoke-WebRequest
+    - IEX
+    - DownloadString
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious PowerShell Instance Execution from Temp - step 2: Network connection by the suspicious process'
+id: 0596ee40-c5fe-4e85-b1c7-46b7e05bf431
+name: suspicious_powershell_instance_execution_7544fd_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious PowerShell Instance Execution from Temp
+id: 4147f72c-ca67-4a43-922c-569237ea9a7d
+name: suspicious_powershell_instance_execution_7544fd_chain
+status: experimental
+description: Detects a process running from a temporary directory that is a renamed copy of PowerShell, subsequently initiating a network connection. (Auto-generated correlation rule. P6 (updater.exe) is a renamed copy of powershell.exe (F1) running from a user-writable folder (F2), exhibiting masquerading behavior and network communication consistent with stage-loading scripts.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1071.001
+- attack.t1059.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_powershell_instance_execution_7544fd_step1
+  - suspicious_powershell_instance_execution_7544fd_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative scripts deployed to temporary locations for local execution
+level: high

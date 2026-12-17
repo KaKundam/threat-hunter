@@ -1,0 +1,41 @@
+title: Renamed System Binary Execution from Temp Folder
+id: 7e0b38ed-bb44-4039-aa86-debbfd317a34
+status: experimental
+description: Detects renamed system binaries running from temporary directories, which is a common technique to evade simple path-based detection. (Auto-generated from a behaviour chain. The process P6 runs from a user-writable Temp folder and shares the SHA256 hash (F1) with powershell.exe, indicating a masqueraded system utility.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \Temp\
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate installers or update scripts that bundle and rename legitimate binaries in temporary locations.
+level: high
+---
+title: Ingress Tool Transfer via Suspicious Process
+id: 93b00649-3b6a-496e-a9b2-b67aa54a8db0
+status: experimental
+description: Detects network connections to external IPs initiated by processes located in user-writable temporary directories. (Auto-generated from a behaviour chain. Process P6 (updater.exe) established a network connection to an external IP from a temporary file path, suggesting ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Self-extracting installers or updaters connecting to known vendor domains.
+level: medium

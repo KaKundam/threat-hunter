@@ -1,0 +1,47 @@
+title: Suspicious Process Creation from Temp Directory
+id: 8b2401cf-2039-47e8-91fe-a9edaf2521eb
+status: experimental
+description: Detects execution of processes from common user-writable temporary directories which often indicates initial stage malware or droppers. (Auto-generated from a behaviour chain. The process P1 executes from a user-writable Temp directory as stated in F1, which is a common persistence and execution pattern for malicious binaries.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  filter:
+    Image|endswith:
+    - .tmp
+    - .tmp.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installers running from Temp folders
+- Self-extracting archives
+level: medium
+---
+title: Scheduled Task Creation via Command Line
+id: af3d79c8-cf24-4c9f-ab70-619f9f128cde
+status: experimental
+description: Detects the use of schtasks.exe to create a task, which is a common technique for establishing persistence. (Auto-generated from a behaviour chain. P1 is observed using schtasks.exe to configure an autostart task as evidenced by the command line details.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Legitimate system administration and automation scripts
+level: medium

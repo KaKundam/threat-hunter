@@ -1,0 +1,59 @@
+title: 'Masqueraded PowerShell Execution and Network Callback - step 1: Anchor process execution from Temp'
+id: 0a7e68f8-2882-47c7-821c-bf0250084551
+name: masqueraded_powershell_execution_and_net_015192_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains: Invoke-WebRequest
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Masqueraded PowerShell Execution and Network Callback - step 2: Anchor process initiates network connection'
+id: 592f732d-8dab-4e4d-880e-4161dba7a623
+name: masqueraded_powershell_execution_and_net_015192_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Masqueraded PowerShell Execution and Network Callback
+id: 7d87296d-08ab-4894-a53d-9febc134ec2d
+name: masqueraded_powershell_execution_and_net_015192_chain
+status: experimental
+description: A process running from a user-writable directory with the same hash as powershell.exe initiates an external network connection, indicating potential masquerading and C2 activity. (Auto-generated correlation rule. P6 is a masqueraded binary running from a user-writable location (F2) which matches the hash of powershell.exe (F1). The combination of executing shell commands and immediate outbound network communication is characteristic of malicious ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1071.001
+- attack.t1105
+correlation:
+  type: temporal_ordered
+  rules:
+  - masqueraded_powershell_execution_and_net_015192_step1
+  - masqueraded_powershell_execution_and_net_015192_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate installers or update agents that use built-in tools for downloading content.
+level: high

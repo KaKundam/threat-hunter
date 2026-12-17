@@ -1,0 +1,39 @@
+title: Execution from Temp Directory
+id: c3cbf9e6-91ea-45b1-8bce-bfa4309fae26
+status: experimental
+description: Detects executable files running directly from user temporary directories, which is a common indicator of dropper activity. (Auto-generated from a behaviour chain. The process P1 runs an executable from the Temp folder, which is an untrusted writeable location commonly abused by malware.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Image|endswith: .exe
+  condition: selection
+falsepositives:
+- Legitimate installers or software updaters that unpack files to temp directories before execution.
+level: medium
+---
+title: Network Connection from Temp Directory Execution
+id: 3091c009-e826-4a88-81e6-fe428438705a
+status: experimental
+description: Detects processes running from the Temp directory initiating network connections, suggesting ingress tool transfer. (Auto-generated from a behaviour chain. P1 is identified as a malicious executable running from the Temp directory performing a network connection to download external content.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Legitimate software updates or helper tools that pull data from the internet.
+level: high

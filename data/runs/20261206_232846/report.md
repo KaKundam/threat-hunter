@@ -1,87 +1,84 @@
-# Báo cáo Threat Hunting tự động
+# Automated Threat Hunting Report
 
 - Log: `data\raw\sysmon_test.jsonl`
-- Thời điểm chạy: 2026-12-06 23:29:01
-- Mô hình: `gemini-3.5-flash-lite`
-- Số seed đáng ngờ được thẩm định: 2
-- Số sự kiện đã nạp vào đồ thị: 882
-- Token đã dùng: 10024 vào / 2497 ra
+- Execution Time: 2026-12-06 23:29:01
+- Model: `gemini-3.5-flash-lite`
+- Number of suspicious seeds evaluated: 2
+- Number of events ingested into the graph: 882
+- Tokens used: 10,024 input / 2,497 output
 
-## Tổng hợp
+## Summary
 
-| # | Seed | Điểm | Kết luận | ATT&CK | Số luật |
+| # | Seed | Score | Conclusion | ATT&CK | Rule Count |
 |---|---|---|---|---|---|
 | 1 | updater.exe | 10 | MALICIOUS (high) | T1036.003, T1059.001, T1105 | 2 |
 | 2 | reg.exe | 4 | MALICIOUS (high) | T1547.001 | 0 |
 
 ## #1 updater.exe
 
-Điểm seed: **10**. Dấu hiệu khiến tiến trình được chọn:
+Seed score: **10**. Indicators that led to the selection of this process:
 
-- [risky_location] chạy từ thư mục Temp
-- [renamed_copy] cùng sha256 với powershell.exe hợp lệ nhưng mang tên khác
-- [network_from_risky_location] có 1 kết nối mạng
+- [risky_location] Executed from the Temp directory.
+- [renamed_copy] Shares the same SHA256 hash as a legitimate `powershell.exe` but carries a different filename.
+- [network_from_risky_location] Initiated a network connection.
 
-**Kết luận: MALICIOUS** (độ tin cậy: high)
+**Conclusion: MALICIOUS** (confidence: high)
 
-Tiến trình P6 (updater.exe) thực chất là một bản sao được đổi tên của powershell.exe chạy từ thư mục Temp. Nó đã thực hiện lệnh tải xuống tài nguyên qua mạng và tạo ra các tệp chính sách của PowerShell để thực thi tập lệnh.
+Process P6 (`updater.exe`) is, in fact, a renamed copy of `powershell.exe` executing from the Temp directory. It performed a network download operation and created PowerShell policy files to execute a script.
 
-Chuỗi hành vi:
+Behavioral chain:
 
-1. P5 khởi chạy tiến trình con P6 từ thư mục Temp với tên tệp đã bị đổi tên thành updater.exe.
-2. P6 thực thi dòng lệnh chứa script Invoke-WebRequest kết nối đến địa chỉ IP 192.168.150.1.
-3. P6 tạo tệp chính sách tạm thời __PSScriptPolicyTest_2iwbynwv.jcn.ps1 và thực hiện kết nối mạng TCP tới cổng 8000.
+1. P5 launched a child process, P6, from the Temp directory under the renamed filename `updater.exe`. 2. P6 executes a command line containing an `Invoke-WebRequest` script that connects to the IP address 192.168.150.1.
+3. P6 creates a temporary policy file, `__PSScriptPolicyTest_2iwbynwv.jcn.ps1`, and establishes a TCP network connection to port 8000.
 
-Giải thích lành tính có thể có:
+Possible benign explanation:
 
-- Quá trình này có thể do một tập lệnh quản trị cũ hoặc nhà phát triển đang kiểm thử công cụ cập nhật tự tạo dựa trên PowerShell.
+- This process could be the result of a legacy administrative script, or a developer testing a custom-built update tool based on PowerShell.
 
-Kỹ thuật MITRE ATT&CK:
+MITRE ATT&CK Techniques:
 
-- **T1036.003** Masquerading: Rename System Utilities: P6 (updater.exe) có cùng mã băm sha256 với powershell.exe nhưng chạy từ thư mục AppData ating emp.
-- **T1059.001** Command and Scripting Interpreter: PowerShell: P6 sử dụng dòng lệnh powershell để chạy lệnh Invoke-WebRequest.
-- **T1105** Ingress Tool Transfer: P6 thực hiện kết nối ra ngoài để tải xuống nội dung từ địa chỉ 192.168.150.1:8000.
-
-IoC (✓ = có trong dữ liệu, ✗ = không có trong dữ liệu; "chung" = không đặc trưng, không dùng làm điều kiện duy nhất):
+- **T1036.003** Masquerading: Rename System Utilities: P6 (`updater.exe`) shares the same SHA-256 hash as `powershell.exe` but is executed from the `AppData` directory.
+- **T1059.001** Command and Scripting Interpreter: PowerShell: P6 utilizes a PowerShell command line to execute an `Invoke-WebRequest` command.
+- **T1105** Ingress Tool Transfer: P6 initiates an outbound connection to download content from 192.168.150.1:8000. IoCs (✓ = present in data, ✗ = absent from data; "generic" = non-specific, should not be used as a sole criterion):
 
 - ✓ process_image: `C:\Users\REM\AppData\Local\Temp\updater.exe` (P6)
 - ✓ command_line: `"C:\Users\REM\AppData\Local\Temp\updater.exe" -c "Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing \| Out-Null"` (P6)
-- ✓ sha256: `b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4` (P6) (chung)
+- ✓ sha256: `b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4` (P6) (generic)
 - ✓ ip: `192.168.150.1` (P6)
 
-Cảnh báo:
+Warnings:
 
-- IoC không đặc trưng (hash dùng chung với tiến trình hợp lệ/khác tên): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
-- IoC không đặc trưng (hash dùng chung với tiến trình hợp lệ/khác tên): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+- Non-specific IoC (hash shared with a legitimate process or associated with a different filename): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+- Non-specific IoC (hash shared with a legitimate process or associated with a different filename): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
 
-Luật Sigma 1 (pySigma: hợp lệ; chưa backtest):
+Sigma Rule 1 (pySigma: valid; not yet backtested):
 
 ```yaml
 title: Renamed PowerShell Execution from User-Writable Temp Directory
 id: ee22b36f-bfca-4681-b12a-7be42300bfd8
 status: experimental
-description: Detects execution of a renamed PowerShell binary running from a user-writable temporary directory, indicated by matching file hash and suspicious command line arguments. (Auto-generated from a behaviour chain. Process P6 (updater.exe) was identified in fact F1 as a renamed copy of powershell.exe running out of a user-writable directory (F2), performing masquerading and script execution.)
+description: Detects execution of a renamed PowerShell binary running from a user-writable temporary directory, indicated by matching file hash and suspicious command line arguments. (Auto-generated from a behavior chain. Process P6 (updater.exe) was identified in fact F1 as a renamed copy of powershell.exe running out of a user-writable directory (F2), performing masquerading and script execution.)
 author: threat-hunter (auto-generated)
 date: 2026/12/06
 tags:
 - attack.t1036.003
 - attack.t1059.001
-logsource:
-  category: process_creation
-  product: windows
-detection:
-  selection:
-    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
-    Image|contains: \AppData\Local\Temp\
-  filter:
-    Image|endswith: \powershell.exe
-  condition: selection and not filter
+logsource: 
+category: process_creation 
+product: windows
+detection: 
+selection: 
+Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4 
+Image|contains: \AppData\Local\Temp\ 
+filter: 
+Image|endswith: \powershell.exe 
+condition: selection and not filter
 falsepositives:
 - Legitimate administrative scripts executed from temp folders using standard tooling.
 level: high
 ```
 
-Luật Sigma 2 (pySigma: hợp lệ; chưa backtest):
+Sigma 2 Law (pySigma: valid; not backtested):
 
 ```yaml
 title: Suspicious PowerShell Ingress Tool Transfer Connection
@@ -93,13 +90,13 @@ date: 2026/12/06
 tags:
 - attack.t1105
 logsource:
-  category: network_connection
-  product: windows
+category: network_connection
+product: windows
 detection:
-  selection:
-    Image|contains: \AppData\Local\Temp\
-    DestinationPort: '8000'
-  condition: selection
+selection:
+Image|contains: \AppData\Local\Temp\
+DestinationPort: '8000'
+​​condition: selection
 falsepositives:
 - Development or testing activities involving local web servers on port 8000.
 level: medium
@@ -107,37 +104,39 @@ level: medium
 
 ## #2 reg.exe
 
-Điểm seed: **4**. Dấu hiệu khiến tiến trình được chọn:
+Seed point: **4**. Indicator for process selection:
 
-- [persistence_by_lolbin] ghi khóa duy trì quyền truy cập ...-2346498780-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\LabTest
+- [persistence_by_lolbin] creation of a persistence registry key: ...-2346498780-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\LabTest
 
-**Kết luận: MALICIOUS** (độ tin cậy: high)
+**Conclusion: MALICIOUS** (confidence: high)
 
-Tiến trình powershell.exe đã khởi chạy reg.exe để thiết lập một khóa Run registry (Run key persistence). Hành vi này nhằm mục đích tự động khởi chạy ứng dụng notepad.exe mỗi khi người dùng đăng nhập vào hệ thống.
+The process `powershell.exe` launched `reg.exe` to establish a Run registry key (Run key persistence).
 
-Chuỗi hành vi:
+This behavior is intended to automatically launch the `notepad.exe` application whenever a user logs into the system.
 
-1. P5 khởi chạy tiến trình con P6 với lệnh thao tác registry.
-2. P6 (reg.exe) thực hiện thêm giá trị vào khóa Run trong registry để tạo cơ chế duy trì quyền truy cập.
+Behavioral chain:
 
-Giải thích lành tính có thể có:
+1. P5 launches a child process, P6, with a command to manipulate the registry.
+2. P6 (`reg.exe`) adds a value to the `Run` registry key to establish a persistence mechanism.
 
-- Quản trị viên hệ thống có thể tạo khóa Run hợp pháp để tự động khởi chạy các ứng dụng thiết yếu khi người dùng đăng nhập.
+Possible benign explanation:
 
-Kỹ thuật MITRE ATT&CK:
+- A system administrator might create a legitimate `Run` key entry to automatically launch essential applications upon user login.
 
-- **T1547.001** Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder: P6 thực hiện thêm giá trị LabTest trỏ tới notepad.exe vào nhánh HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
+MITRE ATT&CK Technique:
 
-IoC (✓ = có trong dữ liệu, ✗ = không có trong dữ liệu; "chung" = không đặc trưng, không dùng làm điều kiện duy nhất):
+- **T1547.001** Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder: P6 adds a value named `LabTest`, pointing to `notepad.exe`, to the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` registry hive.
+
+IoCs (✓ = present in data, ✗ = absent from data; "generic" = non-specific, should not be used as a sole criterion):
 
 - ✓ command_line: `"C:\Windows\system32\reg.exe" add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v LabTest /t REG_SZ /d notepad.exe /f` (P6)
 - ✓ registry_key: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (P6)
 - ✓ registry_value: `LabTest` (P6)
 
-Không sinh được luật: không sinh được luật hợp lệ
+Rule generation failed: Unable to generate a valid rule.
 
-## Giới hạn cần nhớ
+## Important Limitations
 
-- Seed chỉ được chọn bởi các dấu hiệu đã lập trình sẵn; tấn công không có dấu hiệu đó sẽ không được phát hiện.
-- Kết luận do mô hình ngôn ngữ đưa ra và có thể sai; IoC đã được đối chiếu với dữ liệu nhưng cần người kiểm tra.
-- Luật Sigma chỉ được kiểm tra cú pháp; hãy backtest trên log lành tính trước khi triển khai.
+- The "seed" is selected based on pre-programmed indicators; attacks lacking these specific indicators will not be detected.
+- Conclusions are generated by a language model and may be incorrect; while IoCs have been cross-referenced with the data, human verification is required.
+- Sigma rules have only been checked for syntax; please perform backtesting against benign logs before deployment.

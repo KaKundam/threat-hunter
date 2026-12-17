@@ -1,0 +1,67 @@
+title: Execution from User Temporary Directory
+id: 6ebe84c8-34d5-4c43-8478-6914869bde89
+status: experimental
+description: Detects the execution of an executable from the temporary directory, which is a common pattern for dropper and stage-one malware. (Auto-generated from a behaviour chain. The seed process P3 (svchelper.exe) executes directly from the user-writable Temp folder as evidenced in F1.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+    Image|endswith: .exe
+  filter:
+    Image|contains:
+    - \Program Files
+    - \Windows\
+  condition: selection and not filter
+falsepositives:
+- Legitimate installers or software updaters that unpack to the Temp folder before installing to Program Files.
+level: medium
+---
+title: Registry Persistence Via Run Key
+id: d9210305-da17-4e32-8c38-4cdad4d7082f
+status: experimental
+description: Detects the modification of Windows Registry Run keys to establish persistence, often used by malware to ensure re-execution after reboot. (Auto-generated from a behaviour chain. P5 (reg.exe) modifies a Run key to maintain persistence for the malicious file dropped during the infection chain.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+  condition: selection
+falsepositives:
+- Legitimate software installation and legitimate administrative scripts configuring user startup programs.
+level: medium
+---
+title: Certutil Download and Execution
+id: 5a7bdf4f-7321-4645-8247-863e4ed42543
+status: experimental
+description: Detects the use of certutil.exe to download files from remote locations, a common technique for ingress tool transfer. (Auto-generated from a behaviour chain. P4 (certutil.exe) is utilized in the chain to download an external file into the Temp directory for subsequent persistence.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains|all:
+    - -urlcache
+    - -split
+    - -f
+  condition: selection
+falsepositives:
+- System administrators manually using certutil to retrieve files.
+level: high

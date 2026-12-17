@@ -1,0 +1,67 @@
+title: Execution from Temporary User Directory
+id: 783c55c4-71ec-4108-a04e-c57c7d3c1cae
+status: experimental
+description: Detects execution of processes from common temporary user directories, which is a common indicator of dropper or secondary payload behavior. (Auto-generated from a behaviour chain. The process svchelper.exe (P3) is observed executing directly from the user's temporary folder as noted in fact F1.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  filter:
+    Image|endswith:
+    - .tmp
+    - .tmp.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installers running from temp directories
+level: medium
+---
+title: Certutil Download and Execution
+id: 26a804ec-0a37-4f3a-bc7c-5e55deaa7723
+status: experimental
+description: Detects the use of certutil to download files from remote servers, which is frequently used by attackers for ingress tool transfer. (Auto-generated from a behaviour chain. The process certutil.exe (P4) is utilized with specific flags to download a file from a remote IP address.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains|all:
+    - -urlcache
+    - -split
+    - -f
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts using certutil for file management
+level: medium
+---
+title: Registry Run Key Persistence Modification
+id: b447a92b-cabb-40fc-ad92-8efa61d55532
+status: experimental
+description: Detects modifications to the Windows Run registry keys, often used for establishing persistence. (Auto-generated from a behaviour chain. The process reg.exe (P5) is used to set a value in the HKCU Run registry key to maintain persistence.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate software installers registering components to run at startup
+level: medium

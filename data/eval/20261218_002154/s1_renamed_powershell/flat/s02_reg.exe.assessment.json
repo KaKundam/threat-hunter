@@ -1,0 +1,44 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 649
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình reg.exe đã được sử dụng để thêm một mục vào khóa Run trong registry. Hành vi này tạo ra tính năng tự khởi động (persistence) cho notepad.exe mỗi khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P1 (reg.exe) được kích hoạt bởi PowerShell để thực hiện ghi vào registry."
+  ],
+  "benign_explanations": [
+    "Người dùng hoặc quản trị viên hệ thống có thể đang cố ý thiết lập ứng dụng tự động khởi động cho mục đích kiểm thử hoặc cấu hình phần mềm."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 thực hiện lệnh 'reg add' để thêm giá trị LabTest vào khóa registry HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Registry key được sửa đổi để duy trì sự hiện diện của tiến trình.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị registry được tạo mới để khởi chạy notepad.exe.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

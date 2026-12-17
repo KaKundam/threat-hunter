@@ -1,0 +1,20 @@
+title: Persistence via Registry Run Keys Modification
+id: 9083a207-cc86-4fa0-bba0-3d2b32839b7d
+status: experimental
+description: Detects the addition of a persistence mechanism in the Windows Registry Run key, which is commonly used to ensure applications execute automatically upon user login. (Auto-generated from a behaviour chain. The rule detects reg.exe writing to the Registry Run path, a technique observed in P1 for establishing persistence via the LabTest key.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate installation scripts that configure startup applications.
+- System administrators managing local startup items via standard administrative tools.
+level: medium

@@ -1,0 +1,48 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 3385,
+    "output_tokens": 1341
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình reg.exe được thực thi bởi PowerShell để ghi giá trị vào khóa Run của Registry, nhằm thiết lập cơ chế duy trì (persistence) cho notepad.exe khi khởi động máy. Hành vi này phản ánh kỹ thuật phổ biến để khởi chạy tệp tự động sau khi đăng nhập.",
+  "attack_chain": [
+    "PowerShell thực thi reg.exe thông qua P1.",
+    "P1 thay đổi giá trị trong registry key Run để thực thi notepad.exe tại thời điểm đăng nhập người dùng."
+  ],
+  "benign_explanations": [
+    "Các chương trình hợp lệ có thể sử dụng Registry Run để quản lý việc khởi động ứng dụng cùng hệ thống, tuy nhiên việc thực thi thông qua lệnh thủ công từ PowerShell thường được xem là dấu hiệu đáng ngờ."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 sửa đổi HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để ghi giá trị LabTest với dữ liệu notepad.exe."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Registry key được sửa đổi để thiết lập persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "C:\\Windows\\system32\\reg.exe add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f",
+      "process": "P1",
+      "note": "Lệnh thêm giá trị vào Registry để chạy notepad.exe khi khởi động.",
+      "grounded": false,
+      "specific": true
+    }
+  ],
+  "warnings": [
+    "IoC không có trong dữ liệu trace: command_line = C:\\Windows\\system32\\reg.exe add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG",
+    "IoC không có trong dữ liệu trace: command_line = C:\\Windows\\system32\\reg.exe add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG"
+  ]
+}

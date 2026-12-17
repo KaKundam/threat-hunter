@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "log": "data\\raw\\sysmon_test.jsonl",
+    "started": "2026-12-16 23:34:44",
+    "model": "gemini-3.5-flash-lite",
+    "events": null,
+    "tokens_in": 1884,
+    "tokens_out": 227
+  },
+  "results": [
+    {
+      "rank": 1,
+      "stem": "s01_updater.exe",
+      "seed": {
+        "key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+        "name": "updater.exe",
+        "score": 10,
+        "reasons": [
+          "[risky_location] chạy từ thư mục Temp",
+          "[renamed_copy] cùng sha256 với powershell.exe hợp lệ nhưng mang tên khác",
+          "[network_from_risky_location] có 1 kết nối mạng"
+        ],
+        "members": [],
+        "start_time": "2026-11-23T09:58:51.727000000+00:00"
+      },
+      "error": "ServerError: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.', 'status': 'UNAVAILABLE'}}",
+      "assessment": null,
+      "sigma": null,
+      "chains": null,
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "rank": 2,
+      "stem": "s02_reg.exe",
+      "seed": {
+        "key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+        "name": "reg.exe",
+        "score": 4,
+        "reasons": [
+          "[persistence_by_lolbin] ghi khóa duy trì quyền truy cập ...-2346498780-1001\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest"
+        ],
+        "members": [],
+        "start_time": "2026-11-23T09:55:35.988000000+00:00"
+      },
+      "error": null,
+      "assessment": {
+        "verdict": "benign",
+        "confidence": "high",
+        "summary": "Tien trinh powershell da goi cong cu reg.exe de them mot khoa Run registry thiet lap notepad.exe tu dong chay khi dang nhap. Day la hanh vi thiet lap persistence co ban, tuy nhien trong bo du lieu nay, day chi la mot bai tap hoac kiem tra tinh nang thuc te khong chua ma doc hai.",
+        "attack_chain": [
+          "P5 khoi chay powershell tu explorer.exe.",
+          "P6 (reg.exe) duoc goi boi powershell de sua doi registry."
+        ],
+        "benign_explanations": [
+          "Nguoi dung hoac quan tri vien dang thuc hien kiem tra tinh nang tu khoi dong (persistence test) bang cach them mot ung dung vo hai nhu notepad.exe vao khoi dong."
+        ],
+        "techniques": [],
+        "iocs": [],
+        "warnings": []
+      },
+      "sigma": null,
+      "chains": null,
+      "tokens": {
+        "input": 1884,
+        "output": 227
+      }
+    }
+  ]
+}

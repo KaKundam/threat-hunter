@@ -1,0 +1,45 @@
+title: Suspicious Persistence via Registry Run Key from Temp Directory
+id: 83e56506-88a4-4b86-af19-6c43921efcce
+status: experimental
+description: Detects the modification of Registry Run keys by processes executing from temporary user directories, which is a common persistence mechanism. (Auto-generated from a behaviour chain. Persistence is established via the registry Run key by a binary (P1) executing from the Temp directory (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Users\Public\
+  condition: selection
+falsepositives:
+- Legitimate installers or updaters that use temporary staging locations to configure user startup items.
+level: high
+---
+title: Remote File Download via Certutil from Temp Executable
+id: 5e45836c-c383-4110-a82d-cc23fa9eb912
+status: experimental
+description: Detects use of certutil to download remote files, initiated by a process running from a temporary user directory. (Auto-generated from a behaviour chain. A process (P1) residing in a Temp directory (F1) is leveraging certutil to perform network ingress.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1105
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - certutil
+    - -urlcache
+    - -split
+    ParentImage|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Legitimate automated maintenance scripts running from authorized temporary staging folders.
+level: medium

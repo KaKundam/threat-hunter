@@ -1,0 +1,65 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 6633,
+    "output_tokens": 1858
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P6 bị nghi ngờ là một bản sao đã được đổi tên của powershell.exe, được thực thi từ thư mục tạm thời để ẩn danh. Tiến trình này đã thực hiện kết nối mạng đáng ngờ tới một địa chỉ IP nội bộ, gợi ý việc tải xuống hoặc thực thi mã từ xa.",
+  "attack_chain": [
+    "P4 (explorer.exe) khởi chạy P5 (powershell.exe).",
+    "P5 khởi chạy P6 (updater.exe), thực chất là một bản sao của powershell.exe được đổi tên.",
+    "P6 thực thi lệnh PowerShell để kết nối tới 192.168.150.1:8000 nhằm mục đích tải dữ liệu hoặc mã thực thi."
+  ],
+  "benign_explanations": [
+    "Các chương trình cài đặt phần mềm đôi khi sử dụng tên tiến trình giả định như updater.exe và chạy từ thư mục tạm.",
+    "Người dùng có thể đang sử dụng PowerShell cho các nhiệm vụ tự động hóa hợp lệ trong môi trường thử nghiệm."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "Tiến trình P6 (updater.exe) có cùng sha256 với powershell.exe nhưng chạy từ thư mục Temp, cho thấy việc đổi tên tệp nhị phân hệ thống để ngụy trang."
+    },
+    {
+      "id": "T1071.001",
+      "name": "Application Layer Protocol: Web Protocols",
+      "evidence": "P6 sử dụng lệnh Invoke-WebRequest để thực hiện kết nối HTTP tới địa chỉ 192.168.150.1:8000."
+    },
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "Việc thực thi tệp tin nằm trong thư mục AppData\\Local\\Temp bởi người dùng cho thấy khả năng thực thi thủ công hoặc thông qua kịch bản độc hại."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Tệp thực thi giả mạo powershell.exe.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "Địa chỉ IP đích mà P6 kết nối tới.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": "Câu lệnh dùng để kết nối và tải nội dung từ máy chủ từ xa.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

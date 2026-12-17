@@ -1,0 +1,42 @@
+title: Suspicious PowerShell Ingress Tool Transfer from Temp
+id: 4bb0cb70-f869-49ef-938e-53879255dddb
+status: experimental
+description: Detects usage of PowerShell commands that invoke web requests initiated from a process residing in a temporary user directory. (Auto-generated from a behaviour chain. The process P1 updater.exe executes PowerShell web requests from a user-writable Temp folder, as indicated by F1.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - http
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts running from temp directories for deployment or maintenance.
+level: high
+---
+title: Network Connection from Temp Directory Execution
+id: cfe808fd-2847-494b-b487-e4e5d81732c4
+status: experimental
+description: Detects network connections initiated by processes executing from temporary user directories, often indicative of downloaded malicious payloads. (Auto-generated from a behaviour chain. P1 updater.exe initiated network connections from a temporary directory, aligning with the observed behavior in F1.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Software installers or updaters performing checks or downloads from temporary locations.
+level: medium

@@ -1,0 +1,63 @@
+title: Suspicious Execution from Temp Directory
+id: 0d95d694-8acd-4f34-9264-ff03fa765b63
+status: experimental
+description: Detects the execution of an executable from the Temp directory, which is a common indicator of dropper or stage-one malware activity. (Auto-generated from a behaviour chain. Fact F1 identifies that the malicious process P3 originated from the user-writable Temp folder, a typical location for stage-one malware execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Image|endswith: .exe
+  condition: selection
+falsepositives:
+- Legitimate installers or software updaters running from Temp folders.
+level: medium
+---
+title: Certutil Download from Remote Source
+id: a00dc00f-9b1c-401f-98ab-1b52d6d56ff5
+status: experimental
+description: Detects the use of certutil to download files from a remote location, a technique used for ingress tool transfer. (Auto-generated from a behaviour chain. Process P4 used the certutil binary with specific arguments to download a payload, which is an common method for ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains|all:
+    - -urlcache
+    - -split
+    - -f
+    - http
+  condition: selection
+falsepositives:
+- System administrators downloading legitimate tools or files using system built-in utilities.
+level: medium
+---
+title: Registry Run Key Persistence Modification
+id: bf7f267c-d216-4475-8543-81bc86591dc9
+status: experimental
+description: Detects modification of the Windows Run registry keys to ensure persistence of a file located in a temporary directory. (Auto-generated from a behaviour chain. Process P5 modified the user's Run registry key to execute a file located in the Temp directory, characteristic of T1547.001.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Details|contains: \Temp\
+  condition: selection
+falsepositives:
+- Legitimate software installation routines that configure autostart settings, though usually these occur in Program Files.
+level: high

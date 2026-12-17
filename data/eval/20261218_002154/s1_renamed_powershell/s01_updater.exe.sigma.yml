@@ -1,0 +1,49 @@
+title: Renamed PowerShell Execution from Suspicious Location
+id: 0878f37d-1213-4b54-b811-ac5bd9c861a4
+status: experimental
+description: Detects renamed instances of PowerShell running from user-writable directories such as the Temp folder, often used to bypass execution policy or simple name-based detection. (Auto-generated from a behaviour chain. P6 is a renamed version of the legitimate PowerShell binary (F1) executing from a user-writable Temp directory (F2), which is indicative of masquerading.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+    Image|contains:
+    - \Temp\
+    - \AppData\Local\
+  filter:
+    Image|endswith: \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate installers or software that rename binaries for sandboxing purposes.
+level: high
+---
+title: PowerShell Web Request from Non-Standard Binary
+id: a694bab6-b523-441b-836b-7b052ca61d94
+status: experimental
+description: Detects network connection initiation via Invoke-WebRequest or similar commands originating from a process that is not the standard PowerShell binary. (Auto-generated from a behaviour chain. P6, identified as a renamed binary, performs network communication using PowerShell cmdlets (Invoke-WebRequest), which is a common pattern for second-stage payloads.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1071.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - http
+  filter:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate custom automation tools or scripts that utilize PowerShell library bindings.
+level: medium

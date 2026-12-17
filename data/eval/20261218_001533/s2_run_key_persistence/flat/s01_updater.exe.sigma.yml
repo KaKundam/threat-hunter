@@ -1,0 +1,54 @@
+title: Suspicious PowerShell Execution from Temp Directory
+id: 02ecaaec-a30f-4fad-8d9b-b1bc02e93cc5
+status: experimental
+description: Detects instances of PowerShell-like command-line arguments being executed by a process running from a temporary user-writable folder. (Auto-generated from a behaviour chain. The process (P1) is running from a user-writable Temp folder (F1) and executing PowerShell-specific download cmdlets typically used for ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains:
+    - Invoke-WebRequest
+    - IEX
+    - Net.WebClient
+  condition: selection
+falsepositives:
+- Legitimate installer scripts that extract and run utilities from temporary folders.
+level: high
+---
+title: Potential Malicious Tool Download via Web Request
+id: e4125a4f-3232-49a0-9119-ed1e3dafe1c7
+status: experimental
+description: Detects network connections initiated by processes executing PowerShell command-line patterns associated with web requests. (Auto-generated from a behaviour chain. Unusual processes executing from the Temp folder (P1) attempting to initiate network connections to remote hosts often indicates malicious ingress tool transfer (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+    DestinationPort:
+    - '80'
+    - '443'
+    - '8000'
+    - '8080'
+  filter:
+    Image|endswith:
+    - \chrome.exe
+    - \firefox.exe
+    - \msedge.exe
+    - \powershell.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate system update processes.
+- Security software checking for updates.
+level: medium

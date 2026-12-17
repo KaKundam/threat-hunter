@@ -1,0 +1,47 @@
+title: Suspicious PowerShell Execution From Temp Directory
+id: f0d4598e-5ec4-4008-a894-fd94ca7cc194
+status: experimental
+description: Detects the execution of PowerShell commands or binaries originating from user-writable directories like Temp, commonly used for staging malicious payloads. (Auto-generated from a behaviour chain. Process P1 runs from the Temp folder (F1) and executes PowerShell commands to perform network requests, a classic pattern for ingress tool transfer.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1071.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - UseBasicParsing
+  condition: selection
+falsepositives:
+- Legitimate installer scripts using temporary directories for deployment.
+level: high
+---
+title: Network Connection By Non-Standard Process In Temp
+id: f688030c-3d32-4bc6-82bd-ea53385db688
+status: experimental
+description: Detects network connections made by processes executing from temporary directories, which is typical behavior for downloader stagers. (Auto-generated from a behaviour chain. The process P1 resides in the Temp folder (F1) and initiates an external network connection to transfer tools.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  filter:
+    Image|endswith:
+    - \browser.exe
+    - \chrome.exe
+    - \msedge.exe
+  condition: selection and not filter
+falsepositives:
+- Software updaters or installers that perform downloads from the Temp directory.
+level: medium

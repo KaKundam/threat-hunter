@@ -1,0 +1,46 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 8052,
+    "output_tokens": 1740
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P6 thực hiện lệnh sửa đổi Registry để tạo khóa Run, cho phép tự động khởi chạy ứng dụng khi người dùng đăng nhập. Đây là kỹ thuật phổ biến để duy trì quyền truy cập (persistence) trong hệ thống Windows.",
+  "attack_chain": [
+    "P4 (explorer.exe) khởi tạo P5 (powershell.exe).",
+    "P5 thực thi P6 (reg.exe) với các tham số để sửa đổi Registry.",
+    "P6 tạo khóa 'LabTest' trong đường dẫn Run của Registry để thực thi 'notepad.exe' mỗi khi khởi động."
+  ],
+  "benign_explanations": [
+    "Việc sửa đổi Registry bởi người dùng có quyền quản trị đôi khi được thực hiện bởi các phần mềm hợp lệ để thiết lập khởi động cùng hệ thống."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực hiện lệnh 'reg add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f' nhằm tạo tệp thực thi tự động khởi chạy khi người dùng đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P6",
+      "note": "Registry key được sửa đổi để duy trì sự hiện diện.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P6",
+      "note": "Tên giá trị Registry dùng cho việc khởi chạy tự động.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

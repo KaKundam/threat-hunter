@@ -1,0 +1,76 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 6633,
+    "output_tokens": 1871
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Process P6, named updater.exe, is a renamed copy of PowerShell being executed from a user-writable folder (Temp). It proceeds to establish a network connection to an internal IP address to execute a web request command, characteristic of a living-off-the-land attack.",
+  "attack_chain": [
+    "P5 launches a renamed version of PowerShell located in the Temp folder (P6).",
+    "P6 establishes an outbound network connection to 192.168.150.1 on port 8000.",
+    "P6 executes a PowerShell command via its command line arguments to perform network reconnaissance or download additional payloads."
+  ],
+  "benign_explanations": [
+    "System administration scripts often use renamed PowerShell binaries to bypass restrictive execution policies, although this is generally considered a security risk."
+  ],
+  "techniques": [
+    {
+      "id": "T1036.003",
+      "name": "Masquerading: Rename System Utilities",
+      "evidence": "P6 updater.exe shares the same sha256 as powershell.exe."
+    },
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "P6 is executed from a user-writable Temp directory."
+    },
+    {
+      "id": "T1071.001",
+      "name": "Application Layer Protocol: Web Protocols",
+      "evidence": "P6 performs an outbound network connection to 192.168.150.1:8000 and uses Invoke-WebRequest."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P6",
+      "note": "Renamed PowerShell binary running from a writable directory.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P6",
+      "note": "Command line indicative of executing remote web content.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P6",
+      "note": "External IP address contacted by the malicious process.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "sha256",
+      "value": "b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4",
+      "process": "P6",
+      "note": "Hash of the renamed PowerShell binary.",
+      "grounded": true,
+      "specific": false
+    }
+  ],
+  "warnings": [
+    "IoC không đặc trưng (hash dùng chung với tiến trình hợp lệ/khác tên): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4",
+    "IoC không đặc trưng (hash dùng chung với tiến trình hợp lệ/khác tên): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4",
+    "IoC không đặc trưng (hash dùng chung với tiến trình hợp lệ/khác tên): sha256 = b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4"
+  ]
+}

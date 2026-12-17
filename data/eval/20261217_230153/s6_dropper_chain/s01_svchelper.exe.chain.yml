@@ -1,0 +1,88 @@
+title: 'Suspicious Temp Binary Persistence and Tool Transfer - step 1: Process starts from user-writable Temp folder'
+id: 4074cfcb-f514-4519-b989-3b5ce1140007
+name: suspicious_temp_binary_persistence_and_t_d0670f_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Temp Binary Persistence and Tool Transfer - step 2: Process spawns certutil for network egress'
+id: 247ed808-0dd1-49e8-ad1e-6a5bbef927a0
+name: suspicious_temp_binary_persistence_and_t_d0670f_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains:
+    - -urlcache
+    - -split
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Temp Binary Persistence and Tool Transfer - step 3: Process spawns reg.exe to modify Run keys'
+id: 970be447-df1d-400d-99a6-4f7c7e9e2414
+name: suspicious_temp_binary_persistence_and_t_d0670f_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains:
+    - add
+    - \Windows\CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Temp Binary Persistence and Tool Transfer
+id: 0e93299c-178c-4b91-9300-b4ea18086247
+name: suspicious_temp_binary_persistence_and_t_d0670f_chain
+status: experimental
+description: An unsigned binary executing from the Temp folder triggers network communication via certutil followed by registry persistence modification. (Auto-generated correlation rule. The anchor process P3 runs from a user-writable directory (F1) and acts as a coordinator, spawning P4 (certutil) for external tool transfer and P5 (reg.exe) to establish registry persistence, which is highly indicative of malicious activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1204.002
+- attack.t1105
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_temp_binary_persistence_and_t_d0670f_step1
+  - suspicious_temp_binary_persistence_and_t_d0670f_step2
+  - suspicious_temp_binary_persistence_and_t_d0670f_step3
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_temp_binary_persistence_and_t_d0670f_step1: ProcessGuid
+      suspicious_temp_binary_persistence_and_t_d0670f_step2: ParentProcessGuid
+      suspicious_temp_binary_persistence_and_t_d0670f_step3: ParentProcessGuid
+  timespan: 2m
+falsepositives:
+- Rare administrative scripts performing similar actions.
+level: high

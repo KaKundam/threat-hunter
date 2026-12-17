@@ -2,6 +2,7 @@
 #
 # Mỗi kịch bản gồm:
 #   rule_files     : file luật Sigma do hệ thống sinh ra (cho phép dùng mẫu glob)
+#   chain_files    : (tuỳ chọn) file luật PHỐI HỢP .chain.yml, chấm bằng src.eval.chain_backtest --labels
 #   positive_guids : ProcessGuid của các tiến trình THUỘC cuộc tấn công, luật cần bắt được chúng.
 #                    GUID lấy từ danh sách "Ứng viên seed" khi chạy src.agent.assess.
 #

@@ -1,0 +1,193 @@
+{
+  "meta": {
+    "log": "data\\raw\\sysmon_test.jsonl",
+    "started": "2026-12-16 23:45:50",
+    "model": "gemini-3.1-flash-lite",
+    "events": null,
+    "tokens_in": 17263,
+    "tokens_out": 3926
+  },
+  "results": [
+    {
+      "rank": 1,
+      "stem": "s01_updater.exe",
+      "seed": {
+        "key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+        "name": "updater.exe",
+        "score": 10,
+        "reasons": [
+          "[risky_location] chạy từ thư mục Temp",
+          "[renamed_copy] cùng sha256 với powershell.exe hợp lệ nhưng mang tên khác",
+          "[network_from_risky_location] có 1 kết nối mạng"
+        ],
+        "members": [],
+        "start_time": "2026-11-23T09:58:51.727000000+00:00"
+      },
+      "error": null,
+      "assessment": {
+        "verdict": "malicious",
+        "confidence": "high",
+        "summary": "Process updater.exe (P6) được phát hiện là một bản sao đã đổi tên của powershell.exe chạy từ thư mục Temp. Nó sử dụng PowerShell để thực hiện một kết nối mạng ra địa chỉ IP nội bộ, gợi ý hành vi tải xuống hoặc tương tác với máy chủ C2.",
+        "attack_chain": [
+          "P5 chạy lệnh PowerShell từ Desktop của người dùng.",
+          "P5 khởi chạy P6 (updater.exe), thực chất là một bản sao của powershell.exe từ thư mục Temp.",
+          "P6 thực thi lệnh PowerShell để kết nối tới 192.168.150.1 nhằm tải xuống nội dung từ web."
+        ],
+        "benign_explanations": [
+          "Các quản trị viên hệ thống đôi khi sao chép các tệp thực thi hệ thống để thực hiện các công việc bảo trì tự động."
+        ],
+        "techniques": [
+          {
+            "id": "T1036.003",
+            "name": "Masquerading: Rename System Utilities",
+            "evidence": "P6 (updater.exe) có cùng sha256 với P5 (powershell.exe) nhưng chạy từ thư mục Temp."
+          },
+          {
+            "id": "T1105",
+            "name": "Ingress Tool Transfer",
+            "evidence": "P6 thực hiện kết nối mạng tới 192.168.150.1 qua cổng 8000 bằng câu lệnh Invoke-WebRequest."
+          },
+          {
+            "id": "T1027",
+            "name": "Obfuscated Files or Information",
+            "evidence": "Sử dụng tệp tin thực thi được đổi tên và đặt trong thư mục Temp để thực hiện lệnh độc hại."
+          }
+        ],
+        "iocs": [
+          {
+            "type": "file_path",
+            "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+            "process": "P6",
+            "note": "Bản sao được đổi tên của powershell.exe chạy từ thư mục ghi được của người dùng.",
+            "grounded": true,
+            "specific": true
+          },
+          {
+            "type": "command_line",
+            "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+            "process": "P6",
+            "note": "Câu lệnh dùng để kết nối và tải xuống tài nguyên từ địa chỉ IP độc hại.",
+            "grounded": true,
+            "specific": true
+          },
+          {
+            "type": "ip",
+            "value": "192.168.150.1",
+            "process": "P6",
+            "note": "Địa chỉ IP đích của kết nối mạng đáng ngờ.",
+            "grounded": true,
+            "specific": true
+          }
+        ],
+        "warnings": []
+      },
+      "sigma": {
+        "skipped_reason": null,
+        "errors": [],
+        "rules": [
+          {
+            "yaml": "title: Renamed System Binary Execution from Temp Folder\nid: 4777a77f-a818-45f8-9df4-d570f007c00a\nstatus: experimental\ndescription: Detects execution of a binary with the hash of a legitimate system tool running from a user-writable temporary directory. (Auto-generated from a behaviour chain. P6 is a renamed copy of powershell.exe (F1) running from a user-writable Temp directory (F2), which is indicative of masquerading.)\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\ntags:\n- attack.t1036.003\nlogsource:\n  category: process_creation\n  product: windows\ndetection:\n  selection:\n    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4\n    Image|contains: \\Temp\\\n  filter:\n    Image|endswith: \\powershell.exe\n  condition: selection and not filter\nfalsepositives:\n- Legitimate software installers that bundle renamed system binaries.\nlevel: high\n",
+            "validated": true,
+            "warnings": []
+          },
+          {
+            "yaml": "title: Suspicious PowerShell Execution from Temp\nid: a5d0a81c-9423-4ee1-b77c-462d5bd92787\nstatus: experimental\ndescription: Detects instances where a process executes a command line containing web request patterns from a temporary directory. (Auto-generated from a behaviour chain. P6 exhibits malicious ingress tool transfer (F1) by invoking web requests from a temporary folder path.)\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\ntags:\n- attack.t1105\n- attack.t1027\nlogsource:\n  category: process_creation\n  product: windows\ndetection:\n  selection:\n    Image|contains: \\Temp\\\n    CommandLine|contains|all:\n    - Invoke-WebRequest\n    - -UseBasicParsing\n  condition: selection\nfalsepositives:\n- Automated scripts or installers running from temp directories that utilize web requests.\nlevel: medium\n",
+            "validated": true,
+            "warnings": []
+          }
+        ]
+      },
+      "chains": {
+        "skipped_reason": null,
+        "errors": [],
+        "rules": [
+          {
+            "yaml": "title: 'Renamed PowerShell Executable from Temp Directory Initiating Network Connection - step 1: Process creation from temporary folder with PowerShell hash'\nid: 0548388e-f169-4f3a-b977-56a61a8f2e02\nname: renamed_powershell_executable_from_temp__de2305_step1\nstatus: experimental\ndescription: Step 1 of a correlation chain; not meant to alert on its own.\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\nlogsource:\n  category: process_creation\n  product: windows\ndetection:\n  selection:\n    Image|contains: \\AppData\\Local\\Temp\\\n    Hashes|contains: b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4\n  condition: selection\nfalsepositives:\n- Matches normal activity on its own; only the chain is meaningful\nlevel: informational\n---\ntitle: 'Renamed PowerShell Executable from Temp Directory Initiating Network Connection - step 2: Anchor process initiates network connection'\nid: 6fbe54bf-7670-4467-84bb-4abbf5f41209\nname: renamed_powershell_executable_from_temp__de2305_step2\nstatus: experimental\ndescription: Step 2 of a correlation chain; not meant to alert on its own.\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\nlogsource:\n  category: network_connection\n  product: windows\ndetection:\n  selection:\n    Initiated: 'true'\n  condition: selection\nfalsepositives:\n- Matches normal activity on its own; only the chain is meaningful\nlevel: informational\n---\ntitle: Renamed PowerShell Executable from Temp Directory Initiating Network Connection\nid: 14dabc22-f475-45a8-9c1c-c339915fd72c\nname: renamed_powershell_executable_from_temp__de2305_chain\nstatus: experimental\ndescription: Detects a process running from a temporary directory with the same hash as PowerShell, which subsequently initiates an outbound network connection. (Auto-generated correlation rule. P6 is a renamed copy of PowerShell (F1) executing from a user-writable Temp folder (F2). The combination of masquerading a system binary and performing an external network connection is indicative of a malicious stage-downloading activity.)\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\ntags:\n- attack.t1036.003\n- attack.t1105\n- attack.t1027\ncorrelation:\n  type: temporal_ordered\n  rules:\n  - renamed_powershell_executable_from_temp__de2305_step1\n  - renamed_powershell_executable_from_temp__de2305_step2\n  group-by:\n  - ProcessGuid\n  timespan: 5m\nfalsepositives:\n- Legitimate software using bundled PowerShell modules for updates or maintenance tasks.\nlevel: high\n",
+            "validated": true,
+            "warnings": []
+          }
+        ]
+      },
+      "tokens": {
+        "input": 9089,
+        "output": 2243
+      }
+    },
+    {
+      "rank": 2,
+      "stem": "s02_reg.exe",
+      "seed": {
+        "key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+        "name": "reg.exe",
+        "score": 4,
+        "reasons": [
+          "[persistence_by_lolbin] ghi khóa duy trì quyền truy cập ...-2346498780-1001\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest"
+        ],
+        "members": [],
+        "start_time": "2026-11-23T09:55:35.988000000+00:00"
+      },
+      "error": null,
+      "assessment": {
+        "verdict": "malicious",
+        "confidence": "high",
+        "summary": "Tiến trình P6 thực hiện hành động thêm khóa registry vào thư mục Run của người dùng để duy trì sự hiện diện. Hành động này được thực hiện thông qua PowerShell, cho thấy dấu hiệu của việc cài đặt persistence trái phép.",
+        "attack_chain": [
+          "P4 (explorer.exe) khởi chạy P5 (powershell.exe).",
+          "P5 (powershell.exe) thực thi lệnh gọi P6 (reg.exe).",
+          "P6 (reg.exe) thực hiện sửa đổi registry để thiết lập cơ chế tự khởi chạy (persistence) cho notepad.exe."
+        ],
+        "benign_explanations": [
+          "Người dùng có thể đang tự thực hiện cấu hình khởi động cho các ứng dụng tùy chỉnh hoặc công cụ kiểm thử."
+        ],
+        "techniques": [
+          {
+            "id": "T1547.001",
+            "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+            "evidence": "P6 thực hiện lệnh thêm giá trị 'LabTest' vào registry key 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' để thực thi 'notepad.exe' khi người dùng đăng nhập."
+          }
+        ],
+        "iocs": [
+          {
+            "type": "registry_key",
+            "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            "process": "P6",
+            "note": "Registry key được sửa đổi để thiết lập persistence.",
+            "grounded": true,
+            "specific": true
+          },
+          {
+            "type": "command_line",
+            "value": "\"C:\\Windows\\system32\\reg.exe\" add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f",
+            "process": "P6",
+            "note": "Lệnh cụ thể được sử dụng để thiết lập cơ chế tự khởi chạy cho notepad.exe.",
+            "grounded": true,
+            "specific": true
+          }
+        ],
+        "warnings": []
+      },
+      "sigma": {
+        "skipped_reason": null,
+        "errors": [],
+        "rules": [
+          {
+            "yaml": "title: Persistence via Registry Run Keys Modification\nid: 94958699-a81b-4542-bcb4-da5df672cd8e\nstatus: experimental\ndescription: Detects the modification of user-level registry Run keys using reg.exe, which is a common technique for establishing persistence. (Auto-generated from a behaviour chain. The rule monitors registry write operations to Run keys performed by reg.exe (P6). This technique allows an attacker to ensure malicious code runs automatically upon user login.)\nauthor: threat-hunter (auto-generated)\ndate: 2026/12/16\ntags:\n- attack.t1547.001\nlogsource:\n  category: registry_set\n  product: windows\ndetection:\n  selection:\n    TargetObject|contains: \\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\\n    Image|endswith: \\reg.exe\n  condition: selection\nfalsepositives:\n- Legitimate software installers that register an autostart entry for the current user during installation.\nlevel: medium\n",
+            "validated": true,
+            "warnings": []
+          }
+        ]
+      },
+      "chains": {
+        "skipped_reason": "không sinh được luật phối hợp hợp lệ",
+        "errors": [
+          "chain 1 (Suspicious Persistence via Registry Run Key by PowerShell): bước 3: anchor_child chỉ dùng được với process_creation"
+        ],
+        "rules": []
+      },
+      "tokens": {
+        "input": 8174,
+        "output": 1683
+      }
+    }
+  ]
+}

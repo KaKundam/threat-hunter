@@ -13,6 +13,7 @@ from src.hunt.auto import missing_env, result_to_dict, summary_line
 from src.hunt.pipeline import HuntResult, hunt, make_stem
 from src.hunt.report import render_report
 from src.hunt.seeds import SeedCandidate
+from tests.test_chain_gen import good_chain
 from tests.test_sigma_gen import TRACE, renamed_spec
 
 BENIGN_TRACE = r"""=== UNTRUSTED LOG DATA (begin) ===
@@ -45,6 +46,8 @@ class FakeLLM:
         self.usage["output_tokens"] += 10
         if kw["tool_name"] == "report_assessment":
             return answer("malicious" if "updater.exe" in kw["user"] else "benign")
+        if kw["tool_name"] == "write_correlation_rules":
+            return {"chains": [good_chain()]}
         return {"rules": [renamed_spec()]}
 
 
@@ -72,9 +75,12 @@ def test_hunt_assesses_every_seed_and_generates_rules_only_for_malicious():
 
     assert [r.assessment.verdict for r in results] == ["malicious", "benign"]
     assert len(results[0].sigma.rules) == 1 and results[1].sigma is None
-    assert llm.tools == ["report_assessment", "write_sigma_rules", "report_assessment"]
-    assert (results[0].tokens_in, results[1].tokens_in) == (200, 100)
-    assert files == ["s01_updater.exe.assessment.json", "s01_updater.exe.sigma.yml",
+    assert len(results[0].chains.rules) == 1 and results[1].chains is None
+    assert llm.tools == ["report_assessment", "write_sigma_rules", "write_correlation_rules",
+                         "report_assessment"]
+    assert (results[0].tokens_in, results[1].tokens_in) == (300, 100)
+    assert files == ["s01_updater.exe.assessment.json", "s01_updater.exe.chain.yml",
+                     "s01_updater.exe.sigma.yml",
                      "s01_updater.exe.trace.txt", "s02_onedrive.exe.assessment.json",
                      "s02_onedrive.exe.trace.txt"]
     assert saved["seed_key"] == "k1" and saved["verdict"] == "malicious"
@@ -86,8 +92,11 @@ def test_one_failing_seed_does_not_stop_the_run_and_sigma_can_be_disabled():
     assert results[0].error.startswith("RuntimeError") and results[0].assessment is None
     assert results[1].assessment.verdict == "benign"
 
+    results = hunt(FakeTracer({"k1": TRACE}), FakeLLM(), seeds()[:1], with_sigma=False, with_chains=False)
+    assert results[0].assessment.verdict == "malicious" and results[0].sigma is None and results[0].chains is None
+
     results = hunt(FakeTracer({"k1": TRACE}), FakeLLM(), seeds()[:1], with_sigma=False)
-    assert results[0].assessment.verdict == "malicious" and results[0].sigma is None
+    assert results[0].sigma is None and len(results[0].chains.rules) == 1
 
 
 def test_stem_is_filesystem_safe_and_matches_refine_convention():
@@ -106,7 +115,8 @@ def test_report_orders_by_severity_and_sanitises_untrusted_text():
     assert text.index("## #1") < text.index("## #2") < text.index("## #3")      # độc hại trước lành tính, lỗi sau cùng
     assert "evil\\|name'.exe" in text                                              # | và ` bị vô hiệu hóa
     assert "```yaml" in text and "selection and not filter" in text
-    assert "| 1 | evil\\|name'.exe | 10 | MALICIOUS (high) | T1036.003 | 1 |" in text
+    assert "| 1 | evil\\|name'.exe | 10 | MALICIOUS (high) | T1036.003 | 1 | 1 |" in text
+    assert "Luật phối hợp 1" in text and "correlation:" in text
     assert "Lỗi khi xử lý seed này" in text and "Giới hạn cần nhớ" in text
 
 
@@ -114,7 +124,8 @@ def test_result_to_dict_is_json_serialisable_and_summary_line_reads_well():
     results = hunt(FakeTracer({"k1": TRACE}), FakeLLM(), seeds()[:1])
     json.dumps(result_to_dict(results[0]), ensure_ascii=False)
     line = summary_line(results[0])
-    assert "MALICIOUS (high)" in line and "T1036.003" in line and "1 luật Sigma" in line
+    assert "MALICIOUS (high)" in line and "T1036.003" in line
+    assert "1 luật đơn, 1 luật phối hợp" in line
 
 
 def test_missing_env_reports_blank_and_absent_variables():
@@ -190,7 +201,7 @@ class BadSigmaLLM(FakeLLM):
 
 
 def test_failed_rule_generation_is_visible_in_summary_and_report():
-    results = hunt(FakeTracer({"k1": TRACE}), BadSigmaLLM(), seeds()[:1])
+    results = hunt(FakeTracer({"k1": TRACE}), BadSigmaLLM(), seeds()[:1], with_chains=False)
     sigma = results[0].sigma
     assert sigma.rules == [] and sigma.errors                      # lý do bị từ chối được giữ lại
     line = summary_line(results[0])
@@ -198,3 +209,20 @@ def test_failed_rule_generation_is_visible_in_summary_and_report():
     text = render_report(results, {"log": "x", "model": "m"})
     assert "Lý do các luật bị từ chối khi sinh" in text
     assert "hệ thống hợp lệ" in text
+
+
+class ChainBoomLLM(FakeLLM):
+    def structured(self, **kw):
+        if kw["tool_name"] == "write_correlation_rules":
+            raise RuntimeError("Gemini hết hạn mức")
+        return super().structured(**kw)
+
+
+def test_chain_failure_keeps_assessment_and_single_rules():
+    results = hunt(FakeTracer({"k1": TRACE}), ChainBoomLLM(), seeds()[:1])
+    result = results[0]
+    assert result.error is None and result.assessment.verdict == "malicious"
+    assert len(result.sigma.rules) == 1
+    assert result.chains.rules == [] and "hết hạn mức" in result.chains.skipped_reason
+    assert "KHÔNG" not in summary_line(result)                       # vẫn có luật đơn
+    assert "Không sinh được luật phối hợp" in render_report(results, {"log": "x", "model": "m"})

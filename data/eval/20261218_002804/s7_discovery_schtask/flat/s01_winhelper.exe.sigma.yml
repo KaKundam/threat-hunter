@@ -1,0 +1,47 @@
+title: Suspicious Scheduled Task Creation via Temp Directory
+id: 3dbacf95-e324-42ea-a820-851966c6772b
+status: experimental
+description: Detects the creation of a scheduled task originating from an executable running in a user-writable directory like Temp. (Auto-generated from a behaviour chain. The rule detects P1 executing schtasks to establish persistence while running from a user-writable Temp directory (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+    - schtasks /create
+    - schtasks /create /tn
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  condition: selection
+falsepositives:
+- Legitimate software installers using temporary directories to stage setup tasks.
+level: high
+---
+title: System Discovery Commands via Suspicious Process
+id: 609e89c2-5355-41ea-baee-71a3b1520141
+status: experimental
+description: Detects execution of common system information discovery commands from processes running in user-writable locations. (Auto-generated from a behaviour chain. The rule detects system information gathering commands (T1082) being executed by process P1 originating from a non-standard, user-writable directory (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1082
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - whoami
+    - net user
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  condition: selection
+falsepositives:
+- Legitimate system administration scripts that might run from temporary folders.
+level: medium

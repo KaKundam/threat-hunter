@@ -1,0 +1,72 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-dadd-6b22-8400-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 2428,
+    "output_tokens": 1231
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình svchelper.exe thực thi từ thư mục tạm thời, thực hiện tải xuống nội dung từ một địa chỉ IP nội bộ không xác định và thiết lập khóa đăng ký tự khởi động để duy trì sự hiện diện.",
+  "attack_chain": [
+    "P1 (svchelper.exe) được khởi chạy từ vị trí có thể ghi bởi người dùng.",
+    "P1 sử dụng certutil để tải xuống tệp từ máy chủ từ xa.",
+    "P1 thiết lập một giá trị Run trong registry để đảm bảo tệp thực thi tự động chạy khi đăng nhập."
+  ],
+  "benign_explanations": [
+    "Không có, hành vi sử dụng certutil để tải tệp tin và sửa đổi khóa registry Run từ thư mục Temp thường chỉ thấy trong các kịch bản độc hại."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.001",
+      "name": "PowerShell",
+      "evidence": "P1 sử dụng tham số -Command để thực thi lệnh PowerShell."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "P1 sử dụng certutil -urlcache -split -f để tải tệp từ http://192.168.150.1:8000/test.txt."
+    },
+    {
+      "id": "T1547.001",
+      "name": "Registry Run Keys / Startup Folder",
+      "evidence": "P1 thực hiện lệnh reg add để ghi vào HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\svchelper.exe",
+      "process": "P1",
+      "note": "Tệp thực thi chính nằm trong thư mục tạm của người dùng.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P1",
+      "note": "IP nguồn tải tệp tin độc hại.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Đường dẫn registry bị sửa đổi để duy trì quyền truy cập.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabChain",
+      "process": "P1",
+      "note": "Tên giá trị được thêm vào khóa Run để duy trì sự hiện diện.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,64 @@
+title: 'Malicious Persistence from User Writable Directory - step 1: Process starts from Temp folder'
+id: 1b28b56a-aac7-4cd7-9417-f18278b24096
+name: malicious_persistence_from_user_writable_efa906_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Malicious Persistence from User Writable Directory - step 2: Child process modifies Run registry key'
+id: 98c028f8-4cb4-49af-b955-453f4c62e36e
+name: malicious_persistence_from_user_writable_efa906_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains:
+    - Run
+    - add
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Malicious Persistence from User Writable Directory
+id: 0607313e-bdae-4ba7-997d-df0927b7106a
+name: malicious_persistence_from_user_writable_efa906_chain
+status: experimental
+description: Detects a process running from the Temp directory that spawns a child process to establish registry persistence. (Auto-generated correlation rule. The anchor process P3 executes from a user-writable Temp folder (F1) and subsequently spawns P5 (reg.exe) to establish persistent autostart behavior in the registry.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+- attack.t1204.002
+correlation:
+  type: temporal_ordered
+  rules:
+  - malicious_persistence_from_user_writable_efa906_step1
+  - malicious_persistence_from_user_writable_efa906_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      malicious_persistence_from_user_writable_efa906_step1: ProcessGuid
+      malicious_persistence_from_user_writable_efa906_step2: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate installers or software updaters executing from Temp directory.
+level: high

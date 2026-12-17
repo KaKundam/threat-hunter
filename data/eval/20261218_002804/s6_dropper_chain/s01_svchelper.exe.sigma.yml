@@ -1,0 +1,71 @@
+title: Suspicious File Execution from User Temp Directory
+id: 954a83c8-2422-4bd0-849e-a5bd4dc1e6a6
+status: experimental
+description: Detects execution of processes from the Temp directory, which is a common indicator of dropper activity. (Auto-generated from a behaviour chain. P3 is a suspicious binary executing directly from the Temp directory, which is a typical location for dropped malicious payloads.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Temp\
+  filter:
+    Image|endswith:
+    - .tmp
+    - .log
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installers running from Temp folders.
+level: medium
+---
+title: Suspicious Registry Run Key Modification
+id: 44595956-6930-4554-9598-9091ec20ed24
+status: experimental
+description: Detects modifications to Windows Run registry keys by processes originating from user-writable directories. (Auto-generated from a behaviour chain. P5 uses reg.exe to modify a Run key to ensure persistence, while the parent process P3 is identified as a malicious tool (F1).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+  filter:
+    Image|startswith:
+    - C:\Windows\
+    - C:\Program Files\
+  condition: selection and not filter
+falsepositives:
+- Legitimate installer applications running with administrative privileges.
+level: high
+---
+title: Certutil Network Download
+id: 204ac639-ba0a-4a9a-82db-f7ef83a988ef
+status: experimental
+description: Detects use of certutil.exe to download files from remote network locations, a technique used for ingress tool transfer. (Auto-generated from a behaviour chain. P4 (certutil.exe) is used to download content from an external IP as part of the malicious chain initiated by P3.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains|all:
+    - -urlcache
+    - -split
+    - -f
+    - http
+  condition: selection
+falsepositives:
+- System administrators manually downloading trusted files.
+level: medium

@@ -1,0 +1,45 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 717
+  },
+  "verdict": "suspicious",
+  "confidence": "high",
+  "summary": "Tiến trình P1 thực hiện ghi vào registry Run key nhằm thiết lập cơ chế tự khởi chạy cho notepad.exe. Hành vi này thường được sử dụng để duy trì sự hiện diện (persistence) trên hệ thống thông qua các ứng dụng không mong muốn.",
+  "attack_chain": [
+    "P1 (reg.exe) được thực thi bởi powershell.exe",
+    "P1 (reg.exe) ghi giá trị mới vào HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để thực thi notepad.exe khi người dùng đăng nhập"
+  ],
+  "benign_explanations": [
+    "Việc ghi vào Run key có thể là hành động hợp lệ nếu người dùng cố ý cấu hình phần mềm tự khởi động cùng Windows, mặc dù việc này thường được thực hiện bởi các trình cài đặt phần mềm chuyên dụng thay vì lệnh reg thủ công từ PowerShell."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 sử dụng lệnh 'reg add' để thêm giá trị vào khóa 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' nhằm thực thi 'notepad.exe' khi khởi động."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Khóa registry được sửa đổi để duy trì persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị registry được tạo mới.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

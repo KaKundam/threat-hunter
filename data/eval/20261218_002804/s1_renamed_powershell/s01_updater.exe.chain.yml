@@ -1,0 +1,58 @@
+title: 'Suspicious Renamed Binary in Temp Directory Executing Network Request - step 1: Process starts from Temp'
+id: bc46bc70-733b-4491-907b-a297908f5580
+name: suspicious_renamed_binary_in_temp_direct_b0f201_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Renamed Binary in Temp Directory Executing Network Request - step 2: Process performs network connection'
+id: bd2d99d0-eec2-429e-ab87-06126a2c8a56
+name: suspicious_renamed_binary_in_temp_direct_b0f201_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Renamed Binary in Temp Directory Executing Network Request
+id: 6a27325e-02f4-44d2-b9db-3148ee5986b9
+name: suspicious_renamed_binary_in_temp_direct_b0f201_chain
+status: experimental
+description: A process running from a user-writable directory initiates a network connection, where the process is suspected to be a renamed legitimate system utility (PowerShell) based on hash matching. (Auto-generated correlation rule. P6 runs from a user-writable Temp folder and executes a network request to an external IP. The fact that the process hash matches a system binary (PowerShell) indicates a masquerading technique.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1105
+- attack.t1204.002
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_renamed_binary_in_temp_direct_b0f201_step1
+  - suspicious_renamed_binary_in_temp_direct_b0f201_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate installers or software updaters that download assets during installation.
+level: high

@@ -1,0 +1,56 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-fa0c-6b23-8501-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 5600,
+    "output_tokens": 1610
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tệp tin thực thi winhelper.exe được thực thi từ thư mục Temp của người dùng. Tiến trình này thực hiện thu thập thông tin hệ thống (liệt kê người dùng, quyền hạn) và thiết lập một tác vụ định kỳ (scheduled task) để đảm bảo tính bền vững (persistence) của tệp tin thực thi khác khi đăng nhập.",
+  "attack_chain": [
+    "P2 thực thi từ thư mục người dùng có thể ghi (Temp).",
+    "P2 chạy P3 (whoami.exe) và P4/P6 (net.exe) để liệt kê thông tin hệ thống và người dùng.",
+    "P2 tạo một tác vụ định kỳ mới thông qua P5 (schtasks.exe) để chạy notepad.exe mỗi khi đăng nhập."
+  ],
+  "benign_explanations": [
+    "Các lệnh whoami và net user có thể được quản trị viên hệ thống sử dụng để kiểm tra cấu hình tài khoản cục bộ."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Persistence: Scheduled Task",
+      "evidence": "Tiến trình P2 sử dụng schtasks.exe (P5) để tạo tác vụ 'LabChainTask' chạy khi đăng nhập."
+    },
+    {
+      "id": "T1082",
+      "name": "System Information Discovery",
+      "evidence": "P2 thực thi whoami.exe và net.exe để liệt kê thông tin chi tiết về người dùng và hệ thống."
+    },
+    {
+      "id": "T1105",
+      "name": "Execution from User-Writable Directory",
+      "evidence": "Tệp thực thi P2 nằm trong đường dẫn AppData\\Local\\Temp."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\winhelper.exe",
+      "process": "P2",
+      "note": "Tệp tin thực thi mã độc nằm trong thư mục tạm của người dùng.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "schtasks /create /tn LabChainTask /tr C:\\Windows\\System32\\notepad.exe /sc onlogon /f",
+      "process": "P5",
+      "note": "Lệnh tạo tác vụ định kỳ để thiết lập persistence.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

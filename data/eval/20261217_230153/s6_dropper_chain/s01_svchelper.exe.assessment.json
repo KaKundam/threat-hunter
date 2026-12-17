@@ -1,0 +1,64 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-dadd-6b22-8400-000000000f00}",
+  "seed_score": 8,
+  "usage": {
+    "input_tokens": 6334,
+    "output_tokens": 2014
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình svchelper.exe được thực thi từ thư mục tạm thời, thực hiện tải tệp tin từ máy chủ từ xa và thiết lập tính năng duy trì (persistence) thông qua Registry Run key. Hành vi này thể hiện rõ ý định tải xuống mã độc và cài đặt cơ chế tự khởi động trên hệ thống.",
+  "attack_chain": [
+    "P3 thực thi từ thư mục Temp.",
+    "P3 sử dụng P4 (certutil.exe) để tải tệp tin từ địa chỉ IP bên ngoài 192.168.150.1.",
+    "P3 sử dụng P5 (reg.exe) để thêm mục LabChain vào registry Run key nhằm đảm bảo tệp tin p.txt được thực thi khi khởi động."
+  ],
+  "benign_explanations": [
+    "Không có, hành vi sử dụng certutil để tải tệp tin từ mạng kết hợp với việc tự ghi vào Registry Run key là hành vi điển hình của mã độc."
+  ],
+  "techniques": [
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "svchelper.exe nằm trong thư mục Temp của người dùng và thực thi các hành vi không mong đợi."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "P3 sử dụng certutil.exe (P4) để tải tệp tin từ địa chỉ IP 192.168.150.1."
+    },
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P3 sử dụng reg.exe (P5) để tạo giá trị LabChain tại HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\svchelper.exe",
+      "process": "P3",
+      "note": "Tệp tin thực thi độc hại.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P4",
+      "note": "Địa chỉ máy chủ C2 nơi tệp tin được tải về.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P5",
+      "note": "Registry key bị sửa đổi để duy trì sự tồn tại (persistence).",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

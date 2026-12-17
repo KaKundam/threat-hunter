@@ -1,0 +1,19 @@
+title: Persistence via Registry Run Keys Modification
+id: 149e25ab-5ec6-4439-ad69-6c7b9a299cac
+status: experimental
+description: Detects the use of reg.exe to add a startup entry to the CurrentVersion\Run registry key, a common technique for establishing persistence. (Auto-generated from a behaviour chain. P6 (reg.exe) was used to modify the registry run key, which is a common persistence mechanism.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|endswith: \reg.exe
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts or software installers that manage startup items.
+level: medium

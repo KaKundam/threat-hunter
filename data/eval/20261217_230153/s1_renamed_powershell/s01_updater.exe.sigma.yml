@@ -1,0 +1,48 @@
+title: Renamed PowerShell Executable Execution
+id: e3441c27-a377-43cf-bfe9-5eca0003f78c
+status: experimental
+description: Detects execution of a process that matches the hash of a legitimate PowerShell executable but is not named powershell.exe or powershell_ise.exe, often indicative of T1036.003. (Auto-generated from a behaviour chain. P6 (updater.exe) uses the same hash as legitimate powershell.exe (F1), indicating a renamed binary being executed to evade detection.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1036.003
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Hashes|contains: SHA256=b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  filter:
+    Image|endswith:
+    - \powershell.exe
+    - \powershell_ise.exe
+  condition: selection and not filter
+falsepositives:
+- Renaming the executable as part of a legitimate custom build pipeline or deployment tool.
+level: high
+---
+title: PowerShell Script Interpreter Execution from Temp Folder
+id: a5d82818-fac1-4a8d-9830-ccfd561570cc
+status: experimental
+description: Detects the execution of PowerShell commands originating from a process running in a user-writable Temp directory, which is typical for malicious scripting behavior (T1059.001). (Auto-generated from a behaviour chain. P6 runs from the Temp folder (F2) and attempts network connections to fetch external resources, consistent with common script-based malware execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1059.001
+- attack.t1071.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains:
+    - Invoke-WebRequest
+    - IEX
+    - DownloadString
+    - DownloadFile
+  condition: selection
+falsepositives:
+- Legitimate update scripts that use temporary directories for staging.
+- Developer scripts running from temporary environments.
+level: medium

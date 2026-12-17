@@ -1,0 +1,66 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 2531,
+    "output_tokens": 1146
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình updater.exe chạy từ thư mục Temp thực hiện hành vi tải xuống nội dung từ một IP nội bộ. Hành vi này thể hiện rõ việc thực thi mã độc thông qua PowerShell để thiết lập kết nối mạng không mong muốn.",
+  "attack_chain": [
+    "P1 (updater.exe) được khởi tạo bởi PowerShell từ thư mục Temp.",
+    "P1 thực thi lệnh Invoke-WebRequest để kết nối đến IP 192.168.150.1 nhằm tải xuống dữ liệu."
+  ],
+  "benign_explanations": [
+    "Không có bằng chứng nào cho thấy hành vi này là một hoạt động quản trị hệ thống hợp lệ do vị trí chạy từ thư mục Temp và lệnh thực thi Invoke-WebRequest không rõ nguồn gốc."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.001",
+      "name": "PowerShell",
+      "evidence": "updater.exe thực thi lệnh Invoke-WebRequest thông qua cơ chế của PowerShell."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "P1 thực hiện kết nối mạng đến 192.168.150.1 để tải nội dung bằng lệnh Invoke-WebRequest."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P1",
+      "note": "Tệp thực thi độc hại chạy từ thư mục tạm.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P1",
+      "note": "Câu lệnh dùng để tải dữ liệu từ máy chủ từ xa.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P1",
+      "note": "Địa chỉ IP đích của hành vi tải xuống.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "sha256",
+      "value": "b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4",
+      "process": "P1",
+      "note": "Mã hash của tệp tin updater.exe.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

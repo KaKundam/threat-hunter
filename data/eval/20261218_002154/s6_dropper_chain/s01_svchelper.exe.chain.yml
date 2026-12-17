@@ -1,0 +1,63 @@
+title: 'Suspicious Temp Executable Establishing Persistence - step 1: Process executing from Temp directory'
+id: 42af743c-13bc-4341-ab19-35cd58ffd89a
+name: suspicious_temp_executable_establishing__5d8bd3_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Temp Executable Establishing Persistence - step 2: Child process modifying registry run key'
+id: 3163b7c1-ec5e-4ad7-adcf-1d2c67bb84d4
+name: suspicious_temp_executable_establishing__5d8bd3_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains:
+    - CurrentVersion\Run
+    - add
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Temp Executable Establishing Persistence
+id: e1e4a11b-91e9-416b-9425-77274970c5c5
+name: suspicious_temp_executable_establishing__5d8bd3_chain
+status: experimental
+description: An executable running from a user-writable Temp folder spawns reg.exe to modify the Run registry key to establish persistence. (Auto-generated correlation rule. The anchor process P3 runs from a user-writable Temp directory (F1) and immediately spawns P5 (reg.exe) to establish persistent access by modifying the Run registry key.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_temp_executable_establishing__5d8bd3_step1
+  - suspicious_temp_executable_establishing__5d8bd3_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_temp_executable_establishing__5d8bd3_step1: ProcessGuid
+      suspicious_temp_executable_establishing__5d8bd3_step2: ParentProcessGuid
+  timespan: 1m
+falsepositives:
+- Legitimate software installers running from Temp folders that set registry keys.
+level: high

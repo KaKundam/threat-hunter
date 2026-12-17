@@ -1,0 +1,51 @@
+title: Execution from User Writable Temp Directory
+id: 8fcefb0d-0350-446c-8eb6-5f8b2c40e2da
+status: experimental
+description: Detects execution of processes from common temporary user folders which is often associated with malware staging. (Auto-generated from a behaviour chain. The binary updater.exe (P1) is executing from a user-writable Temp location (F1), a common pattern for dropper activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1543
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Users\Public\
+    Image|endswith: .exe
+  filter:
+    Image|contains:
+    - \OUTLOOK.EXE
+    - \DWM.EXE
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installers running from Temp folders.
+level: medium
+---
+title: Suspicious PowerShell Network Download
+id: 37c1e1b2-afb5-46bb-8bd7-526f2e021576
+status: experimental
+description: Detects the use of Invoke-WebRequest or equivalent cmdlets to perform network connections, indicative of ingress tool transfer. (Auto-generated from a behaviour chain. P1 executed a command line containing PowerShell network download commands (T1059.001) to facilitate ingress tool transfer (T1105).)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1059.001
+- attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains|all:
+    - Invoke-WebRequest
+    - http
+    CommandLine|contains:
+    - -UseBasicParsing
+    - DownloadString
+    - DownloadFile
+  condition: selection
+falsepositives:
+- Automated administrative scripts using PowerShell for updates.
+level: high

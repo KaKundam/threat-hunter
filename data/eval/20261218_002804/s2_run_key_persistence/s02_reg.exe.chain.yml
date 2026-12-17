@@ -1,0 +1,65 @@
+title: 'PowerShell spawning persistence registry key - step 1: PowerShell process execution'
+id: 35e19bde-98d2-4e3b-8f3b-323b72ab3be8
+name: powershell_spawning_persistence_registry_d02e2e_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'PowerShell spawning persistence registry key - step 2: Reg.exe modifying Run registry key'
+id: 8dd94849-ac0e-466a-beb2-9b7d01e2d2ac
+name: powershell_spawning_persistence_registry_d02e2e_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains|all:
+    - add
+    - \Run
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: PowerShell spawning persistence registry key
+id: c17de55c-d3ba-416c-9403-ca7bd5193e50
+name: powershell_spawning_persistence_registry_d02e2e_chain
+status: experimental
+description: Detects PowerShell child processes spawning reg.exe to modify user registry Run keys, common for persistence mechanisms. (Auto-generated correlation rule. The chain identifies a PowerShell process (P5) spawning a reg.exe child process (P6) to manipulate persistence-related registry keys, which is a common indicator of malicious activity when unexpected.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - powershell_spawning_persistence_registry_d02e2e_step1
+  - powershell_spawning_persistence_registry_d02e2e_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      powershell_spawning_persistence_registry_d02e2e_step1: ProcessGuid
+      powershell_spawning_persistence_registry_d02e2e_step2: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate administrative scripts performing configuration changes.
+level: medium

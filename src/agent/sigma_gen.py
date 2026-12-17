@@ -162,8 +162,13 @@ def _only_legit_binary(selection: List[dict]) -> bool:
     return True
 
 
-def lint_spec(spec: dict, trace_norm: str) -> Tuple[List[str], List[str]]:
-    """Trả về (lỗi, cảnh báo). Có lỗi thì luật bị từ chối."""
+def lint_spec(spec: dict, trace_norm: str, chain_step: bool = False) -> Tuple[List[str], List[str]]:
+    """Trả về (lỗi, cảnh báo). Có lỗi thì luật bị từ chối.
+
+    chain_step=True: spec là MỘT BƯỚC của luật phối hợp. Từng bước được phép yếu (ví dụ chỉ nhắm vào
+    một tiến trình hệ thống, hoặc chỉ có 1 điều kiện) vì tính đặc trưng đến từ cả chuỗi; việc đó được
+    kiểm tra ở mức chuỗi trong src.agent.chain_gen.
+    """
     errors: List[str] = []
     warnings: List[str] = []
 
@@ -238,10 +243,10 @@ def lint_spec(spec: dict, trace_norm: str) -> Tuple[List[str], List[str]]:
                 if block_name == "selection" and len(core) >= 4 and core not in trace_norm:
                     ungrounded.append(v)
 
-    if _only_legit_binary(selection) and not filter_:
+    if not chain_step and _only_legit_binary(selection) and not filter_:
         errors.append("luật chỉ dựa vào tiến trình hệ thống hợp lệ, không có điều kiện phân biệt: "
                       "sẽ báo cả hoạt động bình thường")
-    if len(selection) == 1 and not filter_:
+    if not chain_step and len(selection) == 1 and not filter_:
         warnings.append("luật chỉ có 1 điều kiện và không có filter: dễ dương tính giả")
     if ungrounded:
         shown = ", ".join(v[:50] for v in ungrounded[:4])

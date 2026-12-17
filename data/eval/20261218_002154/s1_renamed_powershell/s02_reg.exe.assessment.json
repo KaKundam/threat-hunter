@@ -1,0 +1,46 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 8051,
+    "output_tokens": 1518
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P6 (reg.exe) được kích hoạt thông qua PowerShell để ghi vào kho lưu trữ Registry nhằm thiết lập tính năng tự khởi động (persistence). Hành vi này cho phép notepad.exe tự động thực thi mỗi khi người dùng đăng nhập, một kỹ thuật phổ biến để duy trì quyền truy cập.",
+  "attack_chain": [
+    "P4 (explorer.exe) khởi chạy P5 (powershell.exe).",
+    "P5 khởi chạy P6 (reg.exe) để thực hiện thay đổi Registry.",
+    "P6 ghi giá trị vào kho lưu trữ Run để thiết lập tính năng tự khởi động."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đang thiết lập một lối tắt hoặc tác vụ tự động hợp lệ cho nhu cầu cá nhân thông qua dòng lệnh."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực hiện lệnh thêm giá trị 'LabTest' vào kho lưu trữ HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để thực thi 'notepad.exe'."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P6",
+      "note": "Registry key modified for persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P6",
+      "note": "Persistence value created to launch notepad.exe.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

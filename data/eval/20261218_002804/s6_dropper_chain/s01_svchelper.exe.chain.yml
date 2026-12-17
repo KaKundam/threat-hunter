@@ -1,0 +1,89 @@
+title: 'Suspicious Executable Establishing Persistence and Network Communication - step 1: Process starts from temporary directory'
+id: 78330e2e-1edb-453f-9d81-548330e3af88
+name: suspicious_executable_establishing_persi_24505d_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Executable Establishing Persistence and Network Communication - step 2: Anchor process spawns certutil to retrieve external content'
+id: ba151e81-d723-4e1b-b0d4-0c01e48b057c
+name: suspicious_executable_establishing_persi_24505d_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains:
+    - -urlcache
+    - -split
+    - -f
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Suspicious Executable Establishing Persistence and Network Communication - step 3: Anchor process spawns reg.exe to modify run key'
+id: 77b4dda0-a888-45a2-b593-c114070c0ae1
+name: suspicious_executable_establishing_persi_24505d_step3
+status: experimental
+description: Step 3 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains|all:
+    - add
+    - \CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Suspicious Executable Establishing Persistence and Network Communication
+id: 8350689c-6597-4656-ba6a-62a31174b96b
+name: suspicious_executable_establishing_persi_24505d_chain
+status: experimental
+description: An executable running from a temporary user directory spawns a system utility for external communication and modifies registry run keys for persistence. (Auto-generated correlation rule. The anchor process P3 runs from a user-writable Temp folder and subsequently spawns P4 (certutil) and P5 (reg) to perform malicious file retrieval and persistence installation.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+- attack.t1105
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - suspicious_executable_establishing_persi_24505d_step1
+  - suspicious_executable_establishing_persi_24505d_step2
+  - suspicious_executable_establishing_persi_24505d_step3
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      suspicious_executable_establishing_persi_24505d_step1: ProcessGuid
+      suspicious_executable_establishing_persi_24505d_step2: ParentProcessGuid
+      suspicious_executable_establishing_persi_24505d_step3: ParentProcessGuid
+  timespan: 1m
+falsepositives:
+- Legitimate installer packages running from temporary folders
+level: high

@@ -1,0 +1,59 @@
+title: 'Renamed PowerShell Executing Network Requests - step 1: Anchor process execution from Temp'
+id: fc65a952-5359-4e22-abf5-4e3898b8b38c
+name: renamed_powershell_executing_network_req_549afa_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    CommandLine|contains: Invoke-WebRequest
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Renamed PowerShell Executing Network Requests - step 2: Anchor initiates network connection'
+id: 55f8db48-ed3b-4ead-ab38-f1fef973f536
+name: renamed_powershell_executing_network_req_549afa_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Renamed PowerShell Executing Network Requests
+id: 8228c191-4f4c-41a3-b889-bd4a123f2210
+name: renamed_powershell_executing_network_req_549afa_chain
+status: experimental
+description: Detects a process running from a temporary directory with a suspicious name that matches the PowerShell binary hash and subsequently initiates a network connection. (Auto-generated correlation rule. P6 is identified as a masquerading binary by its execution from a Temp directory (F2) and its hash matching a system binary (F1). The chain correlates this suspicious process execution with the subsequent outbound network request characteristic of command-and-control activity.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1071.001
+- attack.t1204.002
+correlation:
+  type: temporal_ordered
+  rules:
+  - renamed_powershell_executing_network_req_549afa_step1
+  - renamed_powershell_executing_network_req_549afa_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate software installation wrappers or update utilities that include their own PowerShell runtime.
+level: high

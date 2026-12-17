@@ -1,0 +1,45 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 666
+  },
+  "verdict": "suspicious",
+  "confidence": "high",
+  "summary": "Tiến trình P1 (reg.exe) được khởi chạy từ PowerShell để thực hiện ghi vào registry Run key của người dùng hiện tại. Hành động này tạo ra cơ chế persistence để tự động kích hoạt một tiến trình khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P1 (reg.exe) được gọi từ PowerShell.",
+    "P1 thực hiện thay đổi giá trị trong registry key HKCU...\\Run để thực thi notepad.exe mỗi khi hệ thống khởi động."
+  ],
+  "benign_explanations": [
+    "Người dùng có thể đang thiết lập một script hoặc tác vụ tự động hợp lệ để chạy ứng dụng khi đăng nhập."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 thực hiện lệnh 'reg add' để tạo giá trị mới tại HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\LabTest."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Registry key được sử dụng cho mục đích duy trì sự tồn tại (persistence).",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị mới được thêm vào để thực thi ứng dụng tự động.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

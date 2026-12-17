@@ -1,0 +1,45 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 2258,
+    "output_tokens": 905
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình reg.exe được gọi thông qua PowerShell để thực hiện hành vi duy trì quyền truy cập (persistence) bằng cách tạo một mục Run key trong registry. Hành vi này tự động thực thi notepad.exe mỗi khi người dùng đăng nhập.",
+  "attack_chain": [
+    "PowerShell thực thi lệnh reg.exe để sửa đổi cấu hình hệ thống (P1).",
+    "P1 ghi vào registry key Run để thiết lập cơ chế tự khởi chạy (persistence)."
+  ],
+  "benign_explanations": [
+    "Người dùng hoặc quản trị viên hệ thống có thể đang cố ý thiết lập ứng dụng tự động khởi chạy sau khi đăng nhập."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P1 thực hiện thêm giá trị LabTest vào HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để kích hoạt notepad.exe khi đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P1",
+      "note": "Registry key được sử dụng để thiết lập persistence.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_value",
+      "value": "LabTest",
+      "process": "P1",
+      "note": "Tên giá trị được tạo cho mục đích tự khởi chạy.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

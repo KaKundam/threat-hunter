@@ -1,0 +1,43 @@
+title: Execution of Executable from Temp Directory
+id: 6e0fae7c-27e6-4124-af7c-829afa96722d
+status: experimental
+description: Detects the execution of an executable from user-writable temporary directories, which is a common persistence and staging technique. (Auto-generated from a behaviour chain. P2 winhelper.exe (F1) demonstrates malicious execution from a temporary folder, a common indicator of unauthorized software execution.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1082
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains:
+    - \AppData\Local\Temp\
+    - \Windows\Temp\
+    Image|endswith: .exe
+  condition: selection
+falsepositives:
+- Legitimate installers or self-extracting archives running from temp folders.
+level: medium
+---
+title: Persistence via Scheduled Task Creation
+id: ad5f933e-5d57-41e1-8981-29a12343b2c9
+status: experimental
+description: Detects the creation of scheduled tasks using schtasks.exe to establish persistence or run commands automatically. (Auto-generated from a behaviour chain. P5 schtasks.exe creates a new task, which is a classic technique for maintaining persistence as shown in the provided command line sample.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1053.005
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \schtasks.exe
+    CommandLine|contains|all:
+    - /create
+    - /tr
+  condition: selection
+falsepositives:
+- Legitimate administrative scripts that manage tasks.
+level: high

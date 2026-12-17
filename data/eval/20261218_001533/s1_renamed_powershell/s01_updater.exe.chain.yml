@@ -1,0 +1,60 @@
+title: 'Renamed PowerShell executing from Temp and connecting to external IP - step 1: Execution of suspicious process from Temp directory'
+id: c5ad97eb-c627-4ec0-bd33-99d932c0672c
+name: renamed_powershell_executing_from_temp_a_60cb6d_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Hashes|contains: b4e7bc24bf3f5c3da2eb6e9ec5ec10f90099defa91b820f2f3fc70dd9e4785c4
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Renamed PowerShell executing from Temp and connecting to external IP - step 2: Network connection by suspicious process'
+id: fb69b478-3601-450b-b77a-ed84aec20e11
+name: renamed_powershell_executing_from_temp_a_60cb6d_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Initiated: 'true'
+    DestinationPort: '8000'
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Renamed PowerShell executing from Temp and connecting to external IP
+id: 2365ab04-e2ad-452b-b028-4c7db58bfb0b
+name: renamed_powershell_executing_from_temp_a_60cb6d_chain
+status: experimental
+description: Detects a process running from a temporary directory with a suspicious name that matches a PowerShell hash, then initiates a network connection. (Auto-generated correlation rule. P6 matches a known system binary hash (PowerShell) while executing from a user-writable Temp directory, followed by a suspicious network connection.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1036.003
+- attack.t1204.002
+- attack.t1071.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - renamed_powershell_executing_from_temp_a_60cb6d_step1
+  - renamed_powershell_executing_from_temp_a_60cb6d_step2
+  group-by:
+  - ProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate software installers that bundle PowerShell and make network requests from temp folders.
+level: high

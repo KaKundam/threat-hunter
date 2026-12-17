@@ -10,8 +10,8 @@
 #               Nhiều kịch bản có thể dùng chung một log; khi đó tiến trình của kịch bản khác được
 #               coi là trung lập (không bị tính là báo động giả).
 
-benign_logs: []
-#  - data/raw/benign_heldout.jsonl
+benign_logs: 
+  - data/raw/benign_heldout.jsonl
 
 scenarios:
   - id: s1_renamed_powershell
@@ -26,16 +26,38 @@ scenarios:
     attack_guids:
       - "{34310ace-0d97-6b04-a400-000000000d00}"      # reg.exe add ...\Run /v LabTest
 
-  # Các kịch bản mới (mỗi cái nên có log riêng, xuất từ snapshot sạch). Bỏ dấu # khi đã có dữ liệu:
-  # - id: s3_scheduled_task
-  #   log: data/raw/s3_schtasks.jsonl
-  #   technique: T1053.005
-  #   attack_guids: []
-  # - id: s4_service_creation
-  #   log: data/raw/s4_service.jsonl
-  #   technique: T1543.003
-  #   attack_guids: []
-  # - id: s5_certutil_download
-  #   log: data/raw/s5_certutil.jsonl
-  #   technique: T1105
-  #   attack_guids: []
+  - id: s3_scheduled_task
+    log: data/raw/s3.jsonl
+    technique: T1053.005
+    attack_guids:
+      - "{34310ace-d48d-6b17-6e01-000000000f00}"      # schtasks.exe /create /tn LabUpdateTask
+
+  - id: s4_service_creation
+    log: data/raw/s4.jsonl
+    technique: T1543.003
+    attack_guids:
+      - "{34310ace-d71c-6b22-7601-000000000f00}"      # sc.exe create LabSvc
+
+  - id: s5_certutil_download
+    log: data/raw/s5.jsonl
+    technique: T1105
+    attack_guids:
+      - "{34310ace-d8d4-6b22-8100-000000000f00}"      # certutil.exe -urlcache ...
+
+  - id: s6_dropper_chain
+    log: data/raw/s6.jsonl
+    technique: T1036.003
+    attack_guids:
+      - "{34310ace-dadd-6b22-8400-000000000f00}"      # svchelper.exe (bản sao PowerShell đổi tên)
+      - "{34310ace-dade-6b22-8500-000000000f00}"      # certutil.exe
+      - "{34310ace-dade-6b22-8600-000000000f00}"      # reg.exe add ...\Run /v LabChain
+
+  - id: s7_discovery_schtask
+    log: data/raw/s7.jsonl
+    technique: T1053.005
+    attack_guids:
+      - "{34310ace-fa0c-6b23-8501-000000000f00}"      # winhelper.exe (bản sao cmd đổi tên)
+      - "{34310ace-fa0c-6b23-8601-000000000f00}"      # whoami.exe /all
+      - "{34310ace-fa0c-6b23-8701-000000000f00}"      # net.exe user
+      - "{34310ace-fa0c-6b23-8801-000000000f00}"      # net1.exe user (con của net.exe)
+      - "{34310ace-fa0c-6b23-8901-000000000f00}"      # schtasks.exe /create LabChainTask

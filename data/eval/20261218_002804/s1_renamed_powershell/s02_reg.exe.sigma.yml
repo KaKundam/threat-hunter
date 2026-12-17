@@ -1,0 +1,25 @@
+title: Persistence via Registry Run Key Addition
+id: 230002c8-7c61-489c-9c9a-b5afd9d45120
+status: experimental
+description: Detects the modification of registry run keys used for persistence, specifically filtering common administrative behavior. (Auto-generated from a behaviour chain. The process P6 modifies the registry run key, which is a common persistence technique used by P6 to ensure execution on logon.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains:
+    - \Software\Microsoft\Windows\CurrentVersion\Run
+    - \Software\Microsoft\Windows\CurrentVersion\RunOnce
+  filter:
+    Image|endswith:
+    - \SystemSettingsAdminFlows.exe
+    - \msiexec.exe
+  condition: selection and not filter
+falsepositives:
+- Legitimate software installation tools
+- Administrative configuration management tools
+level: medium

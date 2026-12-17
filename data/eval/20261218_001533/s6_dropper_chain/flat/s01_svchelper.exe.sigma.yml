@@ -1,0 +1,44 @@
+title: Suspicious Persistence via Registry Run Keys
+id: 2c67a5bb-4ed7-4f4a-a9db-b992d8d3bac4
+status: experimental
+description: Detects modifications to Windows Registry Run keys by processes executing from temporary folders. (Auto-generated from a behaviour chain. Persistence is established in a registry key frequently used by malware, initiated by a process (F1) running from a user-writable temporary directory.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+logsource:
+  category: registry_set
+  product: windows
+detection:
+  selection:
+    TargetObject|contains: \Software\Microsoft\Windows\CurrentVersion\Run\
+    Image|contains:
+    - \Temp\
+    - \AppData\Local\Temp\
+  condition: selection
+falsepositives:
+- Legitimate software installers that use temporary setup files for auto-start configurations.
+level: high
+---
+title: Suspicious Network Activity via Certutil
+id: e1c9e099-a5d3-44db-8e87-46a348c89cce
+status: experimental
+description: Detects use of certutil to download files from remote network locations, a technique often used to bypass security controls for initial access. (Auto-generated from a behaviour chain. The process P1 uses certutil to fetch external content, which is a common pattern for downloading malicious payloads identified in F1.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \certutil.exe
+    CommandLine|contains|all:
+    - -urlcache
+    - -split
+    - -f
+  condition: selection
+falsepositives:
+- System administrators managing local cache or certificates manually.
+level: medium

@@ -1,0 +1,63 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0e5b-6b04-a600-000000000d00}",
+  "seed_score": 10,
+  "usage": {
+    "input_tokens": 2484,
+    "output_tokens": 1226
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình updater.exe chạy từ thư mục Temp thực hiện kết nối mạng trái phép tới một địa chỉ IP nội bộ. Hành vi sử dụng PowerShell để tải xuống dữ liệu từ mạng là một kỹ thuật điển hình của mã độc để thiết lập liên lạc với C2.",
+  "attack_chain": [
+    "P1 thực thi từ thư mục Temp với tham số chứa lệnh Invoke-WebRequest để tải xuống dữ liệu từ 192.168.150.1.",
+    "P1 khởi tạo kết nối TCP tới 192.168.150.1 trên cổng 8000."
+  ],
+  "benign_explanations": [
+    "Không có giải thích hợp lệ nào cho việc một tệp thực thi nằm trong thư mục Temp tự ý tải xuống nội dung từ một IP nội bộ qua cổng 8000 dưới dạng command line."
+  ],
+  "techniques": [
+    {
+      "id": "T1059.001",
+      "name": "Command and Scripting Interpreter: PowerShell",
+      "evidence": "P1 sử dụng lệnh Invoke-WebRequest để tải nội dung từ mạng thông qua PowerShell."
+    },
+    {
+      "id": "T1105",
+      "name": "Ingress Tool Transfer",
+      "evidence": "P1 thực hiện kết nối tới IP 192.168.150.1 cổng 8000 để lấy dữ liệu từ xa."
+    },
+    {
+      "id": "T1204.002",
+      "name": "User Execution: Malicious File",
+      "evidence": "File updater.exe nằm trong thư mục Temp, đây là vị trí phổ biến cho các tệp tin độc hại."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "file_path",
+      "value": "C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe",
+      "process": "P1",
+      "note": "Tệp thực thi nằm trong thư mục tạm, dấu hiệu của mã độc.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "command_line",
+      "value": "\"C:\\Users\\REM\\AppData\\Local\\Temp\\updater.exe\" -c \"Invoke-WebRequest http://192.168.150.1:8000 -UseBasicParsing | Out-Null\"",
+      "process": "P1",
+      "note": "Lệnh thực thi chứa hành vi tải xuống từ mạng.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "ip",
+      "value": "192.168.150.1",
+      "process": "P1",
+      "note": "Địa chỉ IP đích cho hoạt động tải xuống độc hại.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}

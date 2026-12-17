@@ -1,0 +1,45 @@
+title: Execution of Suspicious File from Temp Directory
+id: aa642633-d22c-4aac-9a74-9792c6925cf4
+status: experimental
+description: Detects executable files running from the user temporary directory, which is a common persistence and staging location for malware. (Auto-generated from a behaviour chain. The process updater.exe (P1) is executing from a user-writable Temp directory (F1), which is atypical for legitimate system-wide binaries.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1204.002
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Image|endswith: .exe
+  filter:
+    Image|contains:
+    - \System32\
+    - \SysWOW64\
+  condition: selection and not filter
+falsepositives:
+- Legitimate installer cleanup processes
+- Developer tools running from local temp
+level: medium
+---
+title: Network Connection from Suspicious Temp Directory Process
+id: f24ba424-2af6-423a-bd4a-560222451502
+status: experimental
+description: Detects processes running from the Temp directory initiating network connections to external IP addresses. (Auto-generated from a behaviour chain. Process P1 runs from the Temp folder (F1) and performs an ingress transfer via Invoke-WebRequest, suggesting malicious payload retrieval.)
+author: threat-hunter (auto-generated)
+date: 2026/12/17
+tags:
+- attack.t1105
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    Image|contains: \AppData\Local\Temp\
+    Initiated: 'true'
+  condition: selection
+falsepositives:
+- Applications with self-update features
+- Browser-based installers that run and download components
+level: high

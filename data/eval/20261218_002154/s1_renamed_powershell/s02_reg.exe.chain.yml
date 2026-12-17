@@ -1,0 +1,65 @@
+title: 'Persistent Registry Run Key Modification via PowerShell - step 1: PowerShell process execution'
+id: 197552ca-cb4a-4ed6-84bb-17c049b4d5f5
+name: persistent_registry_run_key_modification_98abf3_step1
+status: experimental
+description: Step 1 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+    - \powershell.exe
+    - \pwsh.exe
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: 'Persistent Registry Run Key Modification via PowerShell - step 2: reg.exe spawning to modify registry'
+id: f6503ea5-e446-4c68-8d49-8c5e911406b3
+name: persistent_registry_run_key_modification_98abf3_step2
+status: experimental
+description: Step 2 of a correlation chain; not meant to alert on its own.
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: \reg.exe
+    CommandLine|contains|all:
+    - add
+    - \CurrentVersion\Run
+  condition: selection
+falsepositives:
+- Matches normal activity on its own; only the chain is meaningful
+level: informational
+---
+title: Persistent Registry Run Key Modification via PowerShell
+id: b4f036e2-9d5c-4576-8244-c5c9ae5cc823
+name: persistent_registry_run_key_modification_98abf3_chain
+status: experimental
+description: Detects a PowerShell process spawning reg.exe to establish persistence by adding a value to the Windows Run registry key. (Auto-generated correlation rule. The correlation tracks a PowerShell process (P5) spawning reg.exe (P6) to write to the 'CurrentVersion\Run' registry key, which is a classic indicator of establishing persistence.)
+author: threat-hunter (auto-generated)
+date: 2026/12/18
+tags:
+- attack.t1547.001
+correlation:
+  type: temporal_ordered
+  rules:
+  - persistent_registry_run_key_modification_98abf3_step1
+  - persistent_registry_run_key_modification_98abf3_step2
+  group-by:
+  - anchor
+  aliases:
+    anchor:
+      persistent_registry_run_key_modification_98abf3_step1: ProcessGuid
+      persistent_registry_run_key_modification_98abf3_step2: ParentProcessGuid
+  timespan: 5m
+falsepositives:
+- Legitimate software installers that use PowerShell to configure startup items.
+level: medium

@@ -1,0 +1,46 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "seed_key": "DESKTOP-6QEU3ND|{34310ace-0d97-6b04-a400-000000000d00}",
+  "seed_score": 4,
+  "usage": {
+    "input_tokens": 8173,
+    "output_tokens": 1505
+  },
+  "verdict": "malicious",
+  "confidence": "high",
+  "summary": "Tiến trình P5 (PowerShell) đã khởi chạy P6 (reg.exe) để thực hiện hành vi duy trì quyền truy cập (persistence). P6 đã thêm một giá trị vào khóa Run trong registry để tự động thực thi notepad.exe mỗi khi người dùng đăng nhập.",
+  "attack_chain": [
+    "P5 chạy lệnh để thiết lập vị trí làm việc trên Desktop.",
+    "P5 khởi chạy P6 với tham số lệnh nhằm ghi vào registry.",
+    "P6 sửa đổi khóa registry Run để thiết lập khởi chạy notepad.exe."
+  ],
+  "benign_explanations": [
+    "Việc sử dụng reg.exe có thể là hành động quản trị hệ thống hoặc thiết lập cấu hình người dùng hợp lệ, dù trong bối cảnh này nó thể hiện hành vi persistence đáng ngờ."
+  ],
+  "techniques": [
+    {
+      "id": "T1547.001",
+      "name": "Boot or Logon Autostart Execution: Registry Run Keys / Startup Folder",
+      "evidence": "P6 thực hiện lệnh thêm giá trị vào khóa Registry HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run để khởi chạy notepad.exe mỗi khi đăng nhập."
+    }
+  ],
+  "iocs": [
+    {
+      "type": "command_line",
+      "value": "\"C:\\Windows\\system32\\reg.exe\" add HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run /v LabTest /t REG_SZ /d notepad.exe /f",
+      "process": "P6",
+      "note": "Lệnh tạo persistence bằng cách ghi vào Registry Run key.",
+      "grounded": true,
+      "specific": true
+    },
+    {
+      "type": "registry_key",
+      "value": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "process": "P6",
+      "note": "Khóa Registry bị sửa đổi để duy trì quyền truy cập.",
+      "grounded": true,
+      "specific": true
+    }
+  ],
+  "warnings": []
+}
