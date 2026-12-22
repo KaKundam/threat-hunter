@@ -48,7 +48,7 @@ def test_persistence_provider_distinguishes_lolbin_writers():
 
 def test_scores_add_up_once_per_kind():
     hits = (risky_location_hits([row("u", "updater.exe", UPDATER)])
-            + risky_location_hits([row("u", "updater.exe", UPDATER)])          # lặp: không cộng lần hai
+            + risky_location_hits([row("u", "updater.exe", UPDATER)])          # repeated: not counted twice
             + hash_group_hits([{"sha": SHA, "procs": [row("p", "powershell.exe", PS), row("u", "updater.exe", UPDATER)]}]))
     candidates = merge_hits(hits)
     assert candidates["u"].score == 3 + 5
@@ -57,13 +57,13 @@ def test_scores_add_up_once_per_kind():
 
 def test_group_candidates_keeps_highest_scoring_member_per_chain():
     a, b, c = SeedCandidate("a", "a.exe", score=4), SeedCandidate("b", "b.exe", score=9), SeedCandidate("c", "c.exe", score=5)
-    result = group_candidates([a, b, c], [("a", "b")])            # a sinh ra b; c đứng riêng
+    result = group_candidates([a, b, c], [("a", "b")])            # a spawned b; c stands alone
     assert [r.key for r in result] == ["b", "c"]
     assert result[0].members == ["a"] and result[1].members == []
 
 
 class FakeTracer:
-    """Trả dữ liệu theo loại truy vấn (nhận diện bằng từ khóa trong câu Cypher)."""
+    """Return data per query type (recognised by keywords in the Cypher text)."""
 
     def __init__(self):
         self.queries = []
@@ -90,7 +90,7 @@ def test_find_seeds_selects_attack_chains_and_drops_weak_signals():
     seeds = find_seeds(FakeTracer(), min_score=4, max_seeds=10)
     assert [s.key for s in seeds] == ["u", "r"]                      # updater: 5+3+2=10, reg add: 4
     assert seeds[0].score == 10 and seeds[1].score == 4
-    assert all(s.name != "onedrive.exe" for s in seeds)              # chỉ 1 điểm: bị loại
+    assert all(s.name != "onedrive.exe" for s in seeds)              # only 1 point: dropped
 
     everything = find_seeds(FakeTracer(), min_score=1, max_seeds=10)
     assert {s.key for s in everything} == {"u", "r", "o"}

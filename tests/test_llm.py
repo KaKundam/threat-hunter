@@ -46,7 +46,7 @@ class FakeAPIError(Exception):
 def make_llm(*outcomes, **kwargs):
     client = FakeClient(*outcomes)
     llm = LLMClient(model="gemini-test", client=client, **kwargs)
-    llm._sleep = lambda seconds: None  # không chờ thật khi thử lại
+    llm._sleep = lambda seconds: None  # no real waiting on retries
     return llm, client
 
 

@@ -21,11 +21,11 @@ def good_answer(**overrides):
     data = {
         "verdict": "suspicious",
         "confidence": "high",
-        "summary": "updater.exe là bản sao PowerShell chạy từ Temp.",
-        "attack_chain": ["P5 khởi chạy P6", "P6 kết nối tới 192.168.150.1"],
-        "benign_explanations": ["Quản trị viên đổi tên PowerShell để thử nghiệm"],
+        "summary": "updater.exe is a PowerShell copy running from Temp.",
+        "attack_chain": ["P5 starts P6", "P6 connects to 192.168.150.1"],
+        "benign_explanations": ["An administrator renamed PowerShell for testing"],
         "techniques": [{"id": "T1036.003", "name": "Rename System Utilities",
-                        "evidence": "sha256 của P6 trùng với P5 (powershell.exe)"}],
+                        "evidence": "sha256 of P6 equals P5 (powershell.exe)"}],
         "iocs": [
             {"type": "ip", "value": "192.168.150.1", "process": "P6"},
             {"type": "process_image", "value": r"C:\Users\REM\AppData\Local\Temp\updater.exe", "process": "P6"},
@@ -76,7 +76,7 @@ def test_ground_check_flags_invented_evidence():
 
     grounded = {(i.type, i.value, i.process): i.grounded for i in a.iocs}
     assert grounded[("ip", "192.168.150.1", "P6")] is True
-    assert grounded[("sha256", "B4E7BC24BF3F", "P6")] is True      # không phân biệt hoa/thường
+    assert grounded[("sha256", "B4E7BC24BF3F", "P6")] is True      # case-insensitive
     assert grounded[("domain", "evil.example.com", "P6")] is False
     assert any("evil.example.com" in w for w in a.warnings)
     assert any("P9" in w for w in a.warnings)
@@ -88,14 +88,14 @@ def test_assess_retries_once_after_invalid_answer():
     a = assess(TRACE, llm)
     assert a.verdict == "suspicious"
     assert len(llm.calls) == 2
-    assert "rejected" in llm.calls[1]["user"]          # lỗi được phản hồi lại cho mô hình
+    assert "rejected" in llm.calls[1]["user"]          # the error is fed back to the model
     assert llm.calls[0]["tool_name"] == "report_assessment"
-    assert "Vietnamese" in llm.calls[0]["system"]
+    assert "English" in llm.calls[0]["system"]
     assert TRACE in llm.calls[0]["user"]
 
 
 def test_assess_retries_when_provider_returns_malformed_json():
-    llm = FakeLLM(ValueError("đầu ra không phải JSON hợp lệ"), good_answer())
+    llm = FakeLLM(ValueError("output is not valid JSON"), good_answer())
     a = assess(TRACE, llm)
     assert a.verdict == "suspicious"
     assert len(llm.calls) == 2
@@ -127,9 +127,9 @@ def test_ground_check_marks_non_specific_iocs():
     a = ground_check(Assessment.from_dict(data), TRACE)
     specific = {(i.type, i.process): i.specific for i in a.iocs}
     assert specific[("ip", "P6")] is True
-    assert specific[("process_image", "P6")] is True               # updater.exe không phải tiến trình hệ thống
-    assert specific[("sha256", "P6")] is False                    # hash dùng chung với powershell.exe
-    assert specific[("process_image", "P5")] is False             # powershell.exe hợp lệ
-    assert specific[("file_path", "P6")] is False                 # tập tin tự sinh của PowerShell
-    assert sum("không đặc trưng" in w for w in a.warnings) == 3
-    assert "không đặc trưng" in format_report(a)
+    assert specific[("process_image", "P6")] is True               # updater.exe is not a system binary
+    assert specific[("sha256", "P6")] is False                    # hash shared with powershell.exe
+    assert specific[("process_image", "P5")] is False             # legitimate powershell.exe
+    assert specific[("file_path", "P6")] is False                 # PowerShell-generated file
+    assert sum("Non-specific" in w for w in a.warnings) == 3
+    assert "non-specific" in format_report(a)

@@ -1,10 +1,11 @@
-r"""Tìm ProcessGuid của các tiến trình thuộc cuộc tấn công, để điền vào file nhãn.
+r"""Find the ProcessGuids of attack processes, to fill in the ground-truth label files.
 
-Ví dụ, sau khi chạy một bài thử tác vụ định kỳ trong VM và xuất log:
+Example, after running a scheduled-task test in the VM and exporting the log:
     python -m src.eval.label --log data/raw/s3.jsonl --contains schtasks --contains /create
 
-In các sự kiện có chứa MỌI chuỗi trong --contains (không phân biệt hoa thường), kèm đoạn YAML
-sẵn để dán vào attack_guids. Mặc định chỉ xét sự kiện tạo tiến trình (Event ID 1).
+Prints the events containing ALL strings given with --contains (case-insensitive), plus a YAML
+snippet ready to paste into attack_guids. Only process creation events (Event ID 1) by default.
+This is an evaluation helper: the hunting pipeline never reads labels.
 """
 import argparse
 from typing import List, Optional
@@ -28,23 +29,23 @@ def find_events(events: List[LogEvent], contains: List[str], event_id: int = 1,
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Tìm ProcessGuid của tiến trình tấn công trong log")
-    ap.add_argument("--log", required=True, help="file jsonl Sysmon")
-    ap.add_argument("--contains", action="append", default=[], help="chuỗi phải xuất hiện (có thể lặp lại)")
+    ap = argparse.ArgumentParser(description="Find ProcessGuids of attack processes in a log")
+    ap.add_argument("--log", required=True, help="Sysmon JSONL file")
+    ap.add_argument("--contains", action="append", default=[], help="text that must appear (repeatable)")
     ap.add_argument("--event-id", type=int, default=1)
-    ap.add_argument("--since", default=None, help="chỉ xét từ thời điểm này, ví dụ '2026-11-24 10:00:00'")
+    ap.add_argument("--since", default=None, help="only events from this time on, e.g. '2026-11-24 10:00:00'")
     args = ap.parse_args()
 
     events = load_events(args.log)
     matches = find_events(events, args.contains, args.event_id, args.since)
     if not matches:
-        print("Không có sự kiện nào khớp. Thử bớt chuỗi trong --contains.")
+        print("No matching event. Try fewer --contains strings.")
         return
-    print(f"{len(matches)} sự kiện khớp (trên {len(events)} sự kiện):\n")
+    print(f"{len(matches)} matching event(s) (out of {len(events)}):\n")
     for event in matches:
         cmd = event.fields.get("CommandLine", "")
         print(f"{event.time}  {event.guid}\n    {event.fields.get('Image', '?')}\n    {cmd[:160]}")
-    print("\nDán vào attack_guids nếu đúng là tiến trình tấn công:")
+    print("\nPaste into attack_guids if these are the attack processes:")
     seen = set()
     for event in matches:
         if event.guid not in seen:

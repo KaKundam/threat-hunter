@@ -1,18 +1,19 @@
-r"""Đường cơ sở "log phẳng": AI chỉ thấy các sự kiện của CHÍNH tiến trình seed, không có đồ thị.
+r"""Flat-log baseline: the AI only sees the events of the seed process ITSELF, no graph.
 
-Mục đích: đo xem đồ thị tri thức có giúp ích không. Bản phẳng và bản đồ thị dùng CÙNG danh sách seed,
-CÙNG mô hình, CÙNG prompt, CÙNG định dạng văn bản đầu vào (src.hunt.trace.TraceResult.to_prompt_text);
-chỉ khác lượng ngữ cảnh quan hệ:
+Purpose: measure whether the knowledge graph helps. The flat and the graph variants use the SAME
+seeds, the SAME model, the SAME prompts and the SAME input text format
+(src.hunt.trace.TraceResult.to_prompt_text); only the relational context differs:
 
-  | | Đồ thị | Log phẳng |
-  | tiến trình tổ tiên / hậu duệ        | có (up/down bậc)       | KHÔNG |
-  | hành vi của hậu duệ                 | có                     | KHÔNG |
-  | FACTS liên tiến trình (renamed_copy, same_hash...) | có   | KHÔNG (một tiến trình thì không thể xảy ra) |
-  | hành vi của chính seed trong cửa sổ | có                     | có (cùng cửa sổ, cùng cách gộp) |
-  | trường Parent* của sự kiện tạo tiến trình | (là tổ tiên)     | có, vì chúng nằm ngay trong sự kiện Sysmon ID 1 |
+  |                                            | Graph               | Flat log |
+  | ancestor / descendant processes            | yes (up/down levels)| NO |
+  | actions of descendants                     | yes                 | NO |
+  | cross-process FACTS (renamed_copy, same_hash...) | yes           | NO (impossible with one process) |
+  | single-process FACTS (location, system name)     | yes           | yes |
+  | actions of the seed within the window      | yes                 | yes (same window, same merging) |
+  | Parent* fields of the creation event       | (as the ancestor)   | yes, they are part of Sysmon Event ID 1 |
 
-Lưu ý khi đọc kết quả: danh sách seed vẫn do đồ thị chọn (seed provider dùng quan hệ). Thí nghiệm này
-chỉ đo giai đoạn thẩm định và sinh luật, KHÔNG đo khả năng tìm seed.
+How to read the results: the seed list is still chosen with the graph (seed providers use
+relations). This experiment measures the assessment and rule-generation stages only, NOT seeding.
 """
 from dataclasses import replace
 from datetime import timedelta
@@ -24,7 +25,7 @@ from src.ingest.schema import (DnsQuery, FileCreate, NetworkConnect, ProcessCrea
 
 
 def _action_of(e: SysmonEvent) -> Optional[Action]:
-    """Cùng quy ước đích và thuộc tính với src.graph.loader để văn bản giống hệt bản đồ thị."""
+    """Same target and property conventions as src.graph.loader, so the text matches the graph variant."""
     if isinstance(e, NetworkConnect):
         return Action(e.ts, e.process_key, "CONNECTS_TO", "IP", e.dst_ip,
                       {"dst_port": e.dst_port, "protocol": e.protocol, "initiated": e.initiated})
@@ -41,10 +42,10 @@ def _action_of(e: SysmonEvent) -> Optional[Action]:
 
 def build_flat_trace(events: Iterable[SysmonEvent], seed_key: str, window_minutes: int = 30,
                      max_actions: int = 150, parent_fields: bool = True) -> TraceResult:
-    """Dựng TraceResult chỉ gồm một tiến trình (seed) và hành vi của chính nó."""
+    """Build a TraceResult holding only the seed process and its own actions."""
     own = [e for e in events if e.process_key == seed_key]
     if not own:
-        raise KeyError(f"Không có sự kiện nào của tiến trình: {seed_key}")
+        raise KeyError(f"No events for process: {seed_key}")
     created = next((e for e in own if isinstance(e, ProcessCreate)), None)
     first = created or own[0]
     proc = ProcInfo(key=seed_key, name=first.process_name, image=first.image, user=first.user,
@@ -70,7 +71,7 @@ def build_flat_trace(events: Iterable[SysmonEvent], seed_key: str, window_minute
 
 
 class FlatTracer:
-    """Có cùng giao diện `.trace(...)` với Tracer nên dùng được trong src.hunt.pipeline.hunt()."""
+    """Same `.trace(...)` interface as Tracer, so it plugs into src.hunt.pipeline.hunt()."""
 
     def __init__(self, events: List[SysmonEvent], parent_fields: bool = True):
         self.events = events

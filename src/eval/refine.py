@@ -1,15 +1,16 @@
-"""Vòng tinh chỉnh luật Sigma dựa trên kết quả backtest.
+"""Backtest-driven refinement loop for single-event Sigma rules.
 
-Quy trình cho mỗi luật:
-    backtest -> nếu có dương tính giả (FP) hoặc bỏ sót (FN) -> đưa các sự kiện đó cho LLM
-    -> LLM sửa luật -> kiểm tra cú pháp + backtest lại -> chỉ CHẤP NHẬN bản sửa nếu vẫn bắt đủ
-    sự kiện tấn công (TP không giảm) và FP giảm. Dừng khi hết FP, hoặc hết số vòng.
+Per rule:
+    backtest -> if there are false positives (FP) or misses (FN) -> show those events to the LLM
+    -> the LLM revises the rule -> syntax check + new backtest -> the revision is ACCEPTED only if
+    it still catches the attack events (TP does not drop) and FP decreases. Stops when FP = 0 or
+    after the maximum number of rounds.
 
-Cảnh báo về cách đọc số liệu: vòng lặp này dùng nhãn trên chính log đang backtest ("log tinh chỉnh"),
-nên FP về 0 trên log đó chỉ chứng minh luật đã được sửa cho log đó. Muốn có bằng chứng luật tổng
-quát, hãy dùng --eval-log: một log lành tính KHÁC mà vòng lặp không hề thấy.
+How to read the numbers: the loop uses labels of the very log being backtested (the "tuning
+log"), so FP = 0 on that log only shows the rule was fitted to it. For evidence of
+generalisation use --eval-log: ANOTHER benign log the loop never sees.
 
-Chạy từ thư mục gốc dự án, trong .venv:
+Run from the project root, inside .venv:
     python -m src.eval.refine --log data/raw/sysmon_test.jsonl --labels scenarios/labels.yaml
     python -m src.eval.refine --log data/raw/sysmon_test.jsonl --labels scenarios/labels.yaml \\
         --eval-log data/raw/benign_heldout.jsonl
@@ -61,7 +62,7 @@ Return exactly one rule, in the same structure as before. If nothing general sep
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class RefineStep:
@@ -86,10 +87,10 @@ class RefineOutcome:
         return (self.final.tp or 0) >= (self.initial.tp or 0) and (self.final.fp or 0) < (self.initial.fp or 0)
 
 
-# ------------------------------------------------------------ dựng thông điệp phản hồi
+# ------------------------------------------------------------ feedback message
 
 def _clean(value: Any, limit: int = 300) -> str:
-    """Sự kiện log là dữ liệu không tin cậy: bỏ ký tự điều khiển, cắt ngắn, phá hàng rào markdown."""
+    """Log events are untrusted data: strip control characters, truncate, break markdown fences."""
     text = _CONTROL.sub(" ", str(value)).replace("```", "'''")
     return text if len(text) <= limit else text[:limit] + "..."
 
@@ -105,7 +106,7 @@ def _is_done(report: RuleReport) -> bool:
 
 
 def _better(new: RuleReport, old: RuleReport) -> bool:
-    """Chấp nhận khi KHÔNG mất sự kiện tấn công và (FP giảm, hoặc FP bằng nhau mà bắt thêm TP)."""
+    """Accept when NO attack event is lost and (FP drops, or FP is equal and TP increases)."""
     if (new.tp or 0) < (old.tp or 0):
         return False
     return (new.fp or 0) < (old.fp or 0) or ((new.fp or 0) == (old.fp or 0) and (new.tp or 0) > (old.tp or 0))
@@ -150,7 +151,7 @@ def _refine_message(rule_yaml: str, report: RuleReport, pool: List[LogEvent],
             + "\n=== UNTRUSTED LOG DATA (end) ===" + feedback)
 
 
-# ------------------------------------------------------------ vòng tinh chỉnh
+# ------------------------------------------------------------ refinement loop
 
 def _evaluate_yaml(text: str, events: List[LogEvent], scenario: str, positive: Set[str],
                    neutral: Set[str]) -> RuleReport:
@@ -183,31 +184,31 @@ def refine_rule(initial: RuleResult, assessment: Assessment, trace_text: str, ll
                                   tool_description=TOOL_DESCRIPTION, schema=SIGMA_SCHEMA)
             spec = parse_specs(data)[0]
         except ValueError as exc:
-            outcome.steps.append(RefineStep(round_number, False, f"đầu ra không hợp lệ: {exc}"))
+            outcome.steps.append(RefineStep(round_number, False, f"invalid output: {exc}"))
             feedback = (f"\n\nYour previous answer was rejected: {exc}. "
                         "Call the tool again with a corrected rule.")
             continue
 
         candidate = build_rule(spec, assessment, trace_norm, today)
         if candidate.errors:
-            outcome.steps.append(RefineStep(round_number, False, "luật bị từ chối: " + "; ".join(candidate.errors[:2])))
+            outcome.steps.append(RefineStep(round_number, False, "rule rejected: " + "; ".join(candidate.errors[:2])))
             feedback = ("\n\nYour previous revision was rejected: " + "; ".join(candidate.errors)
                         + ". Call the tool again with a corrected rule.")
             continue
         try:
             report = _evaluate_yaml(candidate.yaml, events, scenario, positive_guids, neutral_guids)
         except (UnsupportedRule, re.error) as exc:
-            outcome.steps.append(RefineStep(round_number, False, f"không backtest được: {exc}"))
+            outcome.steps.append(RefineStep(round_number, False, f"cannot be backtested: {exc}"))
             feedback = f"\n\nYour previous revision could not be evaluated: {exc}."
             continue
 
         if _better(report, current):
-            outcome.steps.append(RefineStep(round_number, True, "chấp nhận", report.tp, report.fp))
+            outcome.steps.append(RefineStep(round_number, True, "accepted", report.tp, report.fp))
             current_yaml, current, feedback = candidate.yaml, report, ""
             outcome.final, outcome.final_yaml = current, current_yaml
         else:
-            why = ("mất sự kiện tấn công" if (report.tp or 0) < (current.tp or 0) else "FP không giảm")
-            outcome.steps.append(RefineStep(round_number, False, f"từ chối: {why}", report.tp, report.fp))
+            why = ("lost attack events" if (report.tp or 0) < (current.tp or 0) else "FP did not decrease")
+            outcome.steps.append(RefineStep(round_number, False, f"rejected: {why}", report.tp, report.fp))
             feedback = (f"\n\nYour previous revision was rejected ({why}): it matched "
                         f"{report.tp}/{report.positives} attack events and {report.fp} benign events, "
                         f"while the current rule matches {current.tp}/{current.positives} and "
@@ -215,14 +216,14 @@ def refine_rule(initial: RuleResult, assessment: Assessment, trace_text: str, ll
     return outcome
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def _load_context(rule_path: str) -> Tuple[Assessment, str]:
     base = rule_path[:-len(".sigma.yml")] if rule_path.endswith(".sigma.yml") else os.path.splitext(rule_path)[0]
     trace_path, assessment_path = base + ".trace.txt", base + ".assessment.json"
     for path in (trace_path, assessment_path):
         if not os.path.exists(path):
-            raise FileNotFoundError(f"thiếu file ngữ cảnh {path} (được lưu cùng luật khi chạy assess --out)")
+            raise FileNotFoundError(f"missing context file {path} (saved next to the rule by assess --out or auto)")
     with open(trace_path, encoding="utf-8") as f:
         trace_text = f.read()
     with open(assessment_path, encoding="utf-8") as f:
@@ -247,12 +248,12 @@ def _expand(patterns) -> List[str]:
 def main() -> None:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Tinh chỉnh luật Sigma bằng kết quả backtest")
-    ap.add_argument("--log", required=True, help="log tinh chỉnh (có cả sự kiện tấn công đã gán nhãn)")
+    ap = argparse.ArgumentParser(description="Refine Sigma rules using backtest results")
+    ap.add_argument("--log", required=True, help="tuning log (contains labelled attack events)")
     ap.add_argument("--labels", required=True)
-    ap.add_argument("--eval-log", default=None, help="log lành tính KHÁC để kiểm tra luật chưa từng thấy")
-    ap.add_argument("--rounds", type=int, default=3, help="số vòng sửa tối đa cho mỗi luật")
-    ap.add_argument("--out", default="data/out", help="thư mục lưu luật sau tinh chỉnh")
+    ap.add_argument("--eval-log", default=None, help="ANOTHER benign log, never seen by the loop, for held-out FP")
+    ap.add_argument("--rounds", type=int, default=3, help="maximum refinement rounds per rule")
+    ap.add_argument("--out", default="data/out", help="output directory for refined rules")
     ap.add_argument("--model", default=None)
     ap.add_argument("--timeout", type=int, default=None)
     args = ap.parse_args()
@@ -262,7 +263,7 @@ def main() -> None:
 
     events = load_events(args.log)
     eval_events = load_events(args.eval_log) if args.eval_log else None
-    print(f"Log tinh chỉnh: {len(events)} sự kiện" + (f" | log kiểm tra: {len(eval_events)} sự kiện" if eval_events else ""))
+    print(f"Tuning log: {len(events)} events" + (f" | held-out log: {len(eval_events)} events" if eval_events else ""))
 
     with open(args.labels, encoding="utf-8") as f:
         scenarios = (yaml.safe_load(f) or {}).get("scenarios") or []
@@ -290,16 +291,16 @@ def main() -> None:
                     outcome = refine_rule(RuleResult(spec={}, yaml=text, validated=False), assessment,
                                           trace_text, llm, events, sid, positive, neutral, args.rounds)
                 except UnsupportedRule as exc:
-                    print(f"! [{sid}] bỏ qua '{doc.get('title', '?')}': {exc}")
+                    print(f"! [{sid}] skipped '{doc.get('title', '?')}': {exc}")
                     continue
 
                 print(f"\n=== [{sid}] {outcome.title} ===")
-                print(f"  trước : TP={outcome.initial.tp}/{outcome.initial.positives}  FP={outcome.initial.fp}")
+                print(f"  before: TP={outcome.initial.tp}/{outcome.initial.positives}  FP={outcome.initial.fp}")
                 for step in outcome.steps:
                     detail = "" if step.tp is None else f" (TP={step.tp}, FP={step.fp})"
-                    print(f"  vòng {step.round}: {step.note}{detail}")
-                print(f"  sau   : TP={outcome.final.tp}/{outcome.final.positives}  FP={outcome.final.fp}  "
-                      f"| số lần gọi LLM: {outcome.llm_calls}")
+                    print(f"  round {step.round}: {step.note}{detail}")
+                print(f"  after : TP={outcome.final.tp}/{outcome.final.positives}  FP={outcome.final.fp}  "
+                      f"| LLM calls: {outcome.llm_calls}")
 
                 row = {"scenario": sid, "title": outcome.title, "source": path,
                        "before": {"tp": outcome.initial.tp, "fp": outcome.initial.fp},
@@ -310,8 +311,8 @@ def main() -> None:
                 if eval_events is not None:
                     before_eval = _evaluate_yaml(text, eval_events, sid, set(), set())
                     after_eval = _evaluate_yaml(outcome.final_yaml, eval_events, sid, set(), set())
-                    print(f"  log kiểm tra (chưa từng thấy): FP trước={before_eval.fp} -> sau={after_eval.fp} "
-                          f"trên {before_eval.evaluated} sự kiện")
+                    print(f"  held-out log (never seen): FP before={before_eval.fp} -> after={after_eval.fp} "
+                          f"on {before_eval.evaluated} events")
                     row["heldout_fp"] = {"before": before_eval.fp, "after": after_eval.fp,
                                          "evaluated": before_eval.evaluated}
 
@@ -321,7 +322,7 @@ def main() -> None:
                     out_path = os.path.join(args.out, f"{base}.refined.sigma.yml")
                     with open(out_path, "w", encoding="utf-8") as f:
                         f.write(outcome.final_yaml)
-                    print(f"  luật sau tinh chỉnh đã lưu: {out_path}\n")
+                    print(f"  refined rule saved: {out_path}\n")
                     print(outcome.final_yaml)
                     row["refined_file"] = out_path
                 summary.append(row)
@@ -329,8 +330,8 @@ def main() -> None:
     summary_path = os.path.join(args.out, "refine_summary.json")
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
-    print(f"\n[model={llm.model} | token vào={llm.usage['input_tokens']} ra={llm.usage['output_tokens']} | "
-          f"tóm tắt: {summary_path}]", file=sys.stderr)
+    print(f"\n[model={llm.model} | tokens in={llm.usage['input_tokens']} out={llm.usage['output_tokens']} | "
+          f"summary: {summary_path}]", file=sys.stderr)
 
 
 if __name__ == "__main__":

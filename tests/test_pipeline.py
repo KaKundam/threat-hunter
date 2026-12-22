@@ -24,8 +24,8 @@ P1 [SEED, depth +0] parent=- name=onedrive.exe pid=7 user=H\REM integrity=Medium
 
 
 def answer(verdict):
-    return {"verdict": verdict, "confidence": "high", "summary": f"kết luận {verdict}",
-            "attack_chain": ["P5 chạy P6"], "benign_explanations": ["quản trị viên"],
+    return {"verdict": verdict, "confidence": "high", "summary": f"verdict {verdict}",
+            "attack_chain": ["P5 runs P6"], "benign_explanations": ["administrator"],
             "techniques": ([{"id": "T1036.003", "name": "Rename System Utilities", "evidence": "same hash"}]
                            if verdict == "malicious" else []),
             "iocs": ([{"type": "ip", "value": "192.168.150.1", "process": "P6"}]
@@ -57,7 +57,7 @@ class FakeTracer:
 
     def trace(self, key, up, down, window_minutes):
         if key not in self.texts:
-            raise RuntimeError("không có trong đồ thị")
+            raise RuntimeError("not in the graph")
         return SimpleNamespace(to_prompt_text=lambda: self.texts[key])
 
 
@@ -112,12 +112,12 @@ def test_report_orders_by_severity_and_sanitises_untrusted_text():
                               stem="s03_broken.exe", error="RuntimeError: boom"))
     text = render_report(results, {"log": "x.jsonl", "model": "fake", "events": 10, "tokens_in": 300, "tokens_out": 30})
 
-    assert text.index("## #1") < text.index("## #2") < text.index("## #3")      # độc hại trước lành tính, lỗi sau cùng
-    assert "evil\\|name'.exe" in text                                              # | và ` bị vô hiệu hóa
+    assert text.index("## #1") < text.index("## #2") < text.index("## #3")      # malicious before benign, errors last
+    assert "evil\\|name'.exe" in text                                              # | and ` are neutralised
     assert "```yaml" in text and "selection and not filter" in text
     assert "| 1 | evil\\|name'.exe | 10 | MALICIOUS (high) | T1036.003 | 1 | 1 |" in text
-    assert "Luật phối hợp 1" in text and "correlation:" in text
-    assert "Lỗi khi xử lý seed này" in text and "Giới hạn cần nhớ" in text
+    assert "Correlation rule 1" in text and "correlation:" in text
+    assert "Error while processing this seed" in text and "## Limitations" in text
 
 
 def test_result_to_dict_is_json_serialisable_and_summary_line_reads_well():
@@ -125,14 +125,14 @@ def test_result_to_dict_is_json_serialisable_and_summary_line_reads_well():
     json.dumps(result_to_dict(results[0]), ensure_ascii=False)
     line = summary_line(results[0])
     assert "MALICIOUS (high)" in line and "T1036.003" in line
-    assert "1 luật đơn, 1 luật phối hợp" in line
+    assert "1 single-event rule(s), 1 correlation rule(s)" in line
 
 
 def test_missing_env_reports_blank_and_absent_variables():
     assert missing_env(["A", "B", "C"], {"A": "x", "B": "  "}) == ["B", "C"]
 
 
-# ---------------------------------------------------------------- nạp log một bước
+# ---------------------------------------------------------------- one-step ingestion
 
 class FakeLoader:
     def __init__(self):
@@ -182,13 +182,13 @@ def test_evtx_is_converted_once_and_unknown_extensions_rejected():
         later = os.path.getmtime(evtx) + 10
         os.utime(path, (later, later))
         path2, converted2 = ensure_jsonl(evtx, convert)
-        assert not converted2 and path2 == path and len(calls) == 1      # đã có bản jsonl mới hơn
+        assert not converted2 and path2 == path and len(calls) == 1      # a newer jsonl already exists
     with pytest.raises(ValueError):
         ensure_jsonl("log.txt")
 
 
 class BadSigmaLLM(FakeLLM):
-    """Luôn trả luật chỉ dựa vào tiến trình hệ thống hợp lệ: bị lint từ chối ở mọi lần thử."""
+    """Always returns a rule relying only on a legitimate system binary: rejected by lint every time."""
 
     def structured(self, **kw):
         if kw["tool_name"] == "write_sigma_rules":
@@ -203,18 +203,18 @@ class BadSigmaLLM(FakeLLM):
 def test_failed_rule_generation_is_visible_in_summary_and_report():
     results = hunt(FakeTracer({"k1": TRACE}), BadSigmaLLM(), seeds()[:1], with_chains=False)
     sigma = results[0].sigma
-    assert sigma.rules == [] and sigma.errors                      # lý do bị từ chối được giữ lại
+    assert sigma.rules == [] and sigma.errors                      # rejection reasons are kept
     line = summary_line(results[0])
-    assert "KHÔNG sinh được luật" in line and "0 luật" not in line
+    assert "NO rule generated" in line and "0 single-event" not in line
     text = render_report(results, {"log": "x", "model": "m"})
-    assert "Lý do các luật bị từ chối khi sinh" in text
-    assert "hệ thống hợp lệ" in text
+    assert "Why rules were rejected during generation" in text
+    assert "legitimate system binary" in text
 
 
 class ChainBoomLLM(FakeLLM):
     def structured(self, **kw):
         if kw["tool_name"] == "write_correlation_rules":
-            raise RuntimeError("Gemini hết hạn mức")
+            raise RuntimeError("Gemini quota exhausted")
         return super().structured(**kw)
 
 
@@ -223,6 +223,6 @@ def test_chain_failure_keeps_assessment_and_single_rules():
     result = results[0]
     assert result.error is None and result.assessment.verdict == "malicious"
     assert len(result.sigma.rules) == 1
-    assert result.chains.rules == [] and "hết hạn mức" in result.chains.skipped_reason
-    assert "KHÔNG" not in summary_line(result)                       # vẫn có luật đơn
-    assert "Không sinh được luật phối hợp" in render_report(results, {"log": "x", "model": "m"})
+    assert result.chains.rules == [] and "quota exhausted" in result.chains.skipped_reason
+    assert "NO rule" not in summary_line(result)                    # single-event rules still exist
+    assert "No correlation rule generated" in render_report(results, {"log": "x", "model": "m"})

@@ -1,22 +1,23 @@
-r"""Sinh LUẬT PHỐI HỢP (correlation rule) từ chuỗi hành vi đã thẩm định.
+r"""Generate Sigma CORRELATION rules (multi-event) from an assessed behaviour chain.
 
-Vì sao cần: một luật đơn chỉ xét một sự kiện. Cùng một sự kiện (ví dụ reg.exe ghi khóa Run) có thể
-xuất hiện ở cả mã độc lẫn ứng dụng bình thường, nên luật đơn không phân biệt được. Luật phối hợp
-đòi hỏi NHIỀU sự kiện của cùng một tiến trình, theo đúng thứ tự, trong một khoảng thời gian.
+Why: a single-event rule inspects one event. The same event (e.g. reg.exe writing a Run key) can
+come from malware or from a normal application, so a single-event rule cannot tell them apart.
+A correlation rule requires SEVERAL events of the same process, in order, within a time window.
 
-Mô hình chuỗi (cố ý đơn giản để chuyển được sang Sigma chuẩn):
-  - Một chuỗi xoay quanh MỘT "tiến trình neo" (anchor).
-  - Mỗi bước là một sự kiện thuộc một trong hai vai:
-        anchor        : sự kiện do chính tiến trình neo thực hiện, kể cả sự kiện tạo ra nó
-                        (khóa nhóm: ProcessGuid)
-        anchor_child  : sự kiện tạo tiến trình CON của tiến trình neo (khóa nhóm: ParentProcessGuid)
-  - Các bước theo thứ tự thời gian (temporal_ordered) và nằm trong `timespan`.
+Chain model (deliberately simple so that it maps onto standard Sigma correlation):
+  - A chain revolves around ONE anchor process.
+  - Each step is one event in one of two roles:
+        anchor        : an event performed by the anchor itself, its own creation included
+                        (group-by key: ProcessGuid)
+        anchor_child  : the creation of a CHILD process of the anchor (group-by key: ParentProcessGuid)
+  - Steps are chronological (temporal_ordered) and must fit within `timespan`.
 
-Thiết kế giống sigma_gen: LLM KHÔNG viết YAML. Nó trả về đặc tả có cấu trúc; code lint rồi dựng
-tài liệu Sigma gồm các luật cơ sở (mỗi bước một luật) và một luật `correlation` tham chiếu chúng.
-pySigma (nếu đã cài) kiểm tra cả bộ; backtest chuỗi nằm ở src.eval.chain_backtest.
+Same design as sigma_gen: the LLM does NOT write YAML. It returns a structured spec; code lints it
+and builds a Sigma collection made of base rules (one per step) plus one `correlation` rule that
+references them. pySigma (if installed) validates the whole collection; chain backtesting lives in
+src.eval.chain_backtest.
 
-Chạy lại từ file đã lưu (không cần Neo4j):
+Re-run from saved files (no Neo4j needed):
     python -m src.agent.chain_gen --trace-file data/out/X.trace.txt \
         --assessment data/out/X.assessment.json --out data/out
 """
@@ -118,12 +119,12 @@ Rules:
 Return only the rules, in the structure you are asked to produce."""
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class ChainRuleResult:
     spec: dict
-    yaml: str                     # nhiều tài liệu YAML: các luật cơ sở rồi luật correlation
+    yaml: str                     # multi-document YAML: base rules, then the correlation rule
     validated: bool
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
@@ -139,10 +140,10 @@ class ChainResult:
         return "\n---\n".join(r.yaml.rstrip() for r in self.rules) + "\n"
 
 
-# ------------------------------------------------------------ kiểm tra đặc tả
+# ------------------------------------------------------------ spec linting
 
 def _step_as_rule_spec(chain: dict, step: dict) -> dict:
-    """Đóng gói một bước thành đặc tả luật đơn để dùng lại lint_spec."""
+    """Wrap one step as a single-rule spec so that lint_spec can be reused."""
     return {"title": chain.get("title"), "description": step.get("label") or "step",
             "rationale": chain.get("rationale"), "level": chain.get("level"),
             "logsource_category": step.get("logsource_category"),
@@ -150,71 +151,71 @@ def _step_as_rule_spec(chain: dict, step: dict) -> dict:
 
 
 def lint_chain(chain: dict, trace_norm: str) -> Tuple[List[str], List[str]]:
-    """Trả về (lỗi, cảnh báo). Có lỗi thì luật bị từ chối."""
+    """Returns (errors, warnings). Any error rejects the rule."""
     errors: List[str] = []
     warnings: List[str] = []
 
     for key in ("title", "description", "rationale"):
         if not isinstance(chain.get(key), str) or not chain[key].strip():
-            errors.append(f"thiếu {key}")
+            errors.append(f"missing {key}")
     if chain.get("level") not in LEVELS:
-        errors.append(f"level không hợp lệ: {chain.get('level')!r}")
+        errors.append(f"invalid level: {chain.get('level')!r}")
     minutes = chain.get("timespan_minutes")
     if not isinstance(minutes, int) or isinstance(minutes, bool) or not 1 <= minutes <= MAX_TIMESPAN_MINUTES:
-        errors.append(f"timespan_minutes phải là số nguyên từ 1 đến {MAX_TIMESPAN_MINUTES}: {minutes!r}")
+        errors.append(f"timespan_minutes must be an integer from 1 to {MAX_TIMESPAN_MINUTES}: {minutes!r}")
 
     steps = chain.get("steps")
     if not isinstance(steps, list) or not MIN_STEPS <= len(steps) <= MAX_STEPS:
-        errors.append(f"chuỗi phải có {MIN_STEPS} đến {MAX_STEPS} bước")
+        errors.append(f"a chain must have {MIN_STEPS} to {MAX_STEPS} steps")
         return errors, warnings
     if not all(isinstance(s, dict) for s in steps):
-        return errors + ["mỗi bước phải là một đối tượng"], warnings
+        return errors + ["each step must be an object"], warnings
 
     for number, step in enumerate(steps, 1):
         who = step.get("who")
         if who not in WHO_VALUES:
-            errors.append(f"bước {number}: who không hợp lệ: {who!r}")
+            errors.append(f"step {number}: invalid who: {who!r}")
         elif who == "anchor_child" and step.get("logsource_category") != "process_creation":
-            errors.append(f"bước {number}: anchor_child chỉ dùng được với process_creation")
+            errors.append(f"step {number}: anchor_child can only be used with process_creation")
         if not isinstance(step.get("label"), str) or not step["label"].strip():
-            errors.append(f"bước {number}: thiếu label")
+            errors.append(f"step {number}: missing label")
         step_errors, step_warnings = lint_spec(_step_as_rule_spec(chain, step), trace_norm, chain_step=True)
-        errors += [f"bước {number}: {e}" for e in step_errors
-                   if not e.startswith(("thiếu title", "thiếu description", "thiếu rationale", "level không hợp lệ"))]
-        warnings += [f"bước {number}: {w}" for w in step_warnings]
+        errors += [f"step {number}: {e}" for e in step_errors
+                   if not e.startswith(("missing title", "missing description", "missing rationale", "invalid level"))]
+        warnings += [f"step {number}: {w}" for w in step_warnings]
 
-    # Đặc tính của cả chuỗi
+    # Properties of the chain as a whole
     if not errors:
         signatures = [json.dumps([s["who"], s["logsource_category"], s["selection"], s.get("filter") or []],
                                  sort_keys=True) for s in steps]
         if len(set(signatures)) < len(signatures):
-            errors.append("có hai bước giống hệt nhau")
+            errors.append("two steps are identical")
         if all(_only_legit_binary(s["selection"]) and not s.get("filter") for s in steps):
-            errors.append("mọi bước chỉ dựa vào tiến trình hệ thống hợp lệ: cả chuỗi không có đặc điểm "
-                          "phân biệt, sẽ báo cả hoạt động bình thường")
+            errors.append("every step relies only on legitimate system binaries: the chain has no "
+                          "distinguishing feature and would alert on normal activity")
         if len({s["logsource_category"] for s in steps}) == 1 and all(s["who"] == "anchor" for s in steps):
-            warnings.append("mọi bước cùng loại log và cùng tiến trình: chuỗi có thể chỉ là một luật đơn "
-                            "được tách ra")
+            warnings.append("all steps share one log source and one process: the chain may just be "
+                            "a single-event rule split into parts")
     return errors, warnings
 
 
-# ------------------------------------------------------------ dựng YAML
+# ------------------------------------------------------------ YAML construction
 
 def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:40] or "chain"
 
 
 def validate_collection(text: str) -> Tuple[bool, List[str]]:
-    """Phân tích cả bộ luật (gồm tham chiếu luật cơ sở) bằng pySigma.
+    """Parse the whole collection (including base-rule references) with pySigma.
 
-    (False, []) = pySigma chưa cài; (False, [lỗi...]) = có lỗi; (True, []) = hợp lệ.
+    (False, []) = pySigma not installed; (False, [errors]) = invalid; (True, []) = valid.
     """
     try:
         from sigma.collection import SigmaCollection
     except ImportError:
         return False, []
     try:
-        collection = SigmaCollection.from_yaml(text)        # tự phân giải tham chiếu luật cơ sở
+        collection = SigmaCollection.from_yaml(text)        # resolves base-rule references
         problems = [f"{getattr(r, 'title', '?')}: {e}" for r in collection.rules
                     for e in getattr(r, "errors", []) or []]
     except Exception as exc:  # noqa: BLE001
@@ -230,7 +231,7 @@ def build_chain_rule(chain: dict, assessment: Assessment, trace_norm: str,
 
     level = chain["level"]
     if assessment.verdict == "suspicious" and LEVELS.index(level) > LEVELS.index("medium"):
-        warnings.append(f"kết luận chỉ là 'suspicious' nên hạ level từ {level} xuống medium")
+        warnings.append(f"verdict is only 'suspicious': level lowered from {level} to medium")
         level = "medium"
 
     known = {t.id.upper() for t in assessment.techniques}
@@ -239,7 +240,7 @@ def build_chain_rule(chain: dict, assessment: Assessment, trace_norm: str,
         if isinstance(tid, str) and tid.strip().upper() in known:
             tags.append("attack." + tid.strip().lower())
         else:
-            warnings.append(f"bỏ mã ATT&CK không có trong kết quả thẩm định: {tid}")
+            warnings.append(f"dropped ATT&CK ID absent from the assessment: {tid}")
 
     stamp = (today or date.today()).strftime("%Y/%m/%d")
     prefix = f"{_slug(chain['title'])}_{uuid.uuid4().hex[:6]}"
@@ -265,8 +266,8 @@ def build_chain_rule(chain: dict, assessment: Assessment, trace_norm: str,
             "level": "informational",
         })
 
-    # Khóa nhóm: nếu mọi bước là "anchor" thì nhóm thẳng theo ProcessGuid; nếu có bước con thì dùng
-    # bí danh để mỗi luật cơ sở ánh xạ về đúng trường (ProcessGuid hoặc ParentProcessGuid).
+    # Group-by key: if every step is "anchor", group directly by ProcessGuid; if a child step exists,
+    # use an alias so that each base rule maps to the right field (ProcessGuid or ParentProcessGuid).
     correlation: Dict[str, Any] = {"type": "temporal_ordered", "rules": names}
     if all(s["who"] == "anchor" for s in chain["steps"]):
         correlation["group-by"] = ["ProcessGuid"]
@@ -295,27 +296,27 @@ def build_chain_rule(chain: dict, assessment: Assessment, trace_norm: str,
                   default_flow_style=False, width=1000).rstrip() for d in docs) + "\n"
     validated, problems = validate_collection(text)
     if validated is False and not problems:
-        warnings.append("pySigma chưa được cài (pip install pysigma): luật CHƯA được kiểm tra cú pháp")
+        warnings.append("pySigma is not installed (pip install pysigma): the rule was NOT syntax-checked")
     return ChainRuleResult(spec=chain, yaml=text, validated=bool(validated), errors=problems,
                            warnings=warnings)
 
 
-# ------------------------------------------------------------ gọi LLM
+# ------------------------------------------------------------ LLM call
 
 def parse_chains(data: Any) -> List[dict]:
     if not isinstance(data, dict) or not isinstance(data.get("chains"), list) or not data["chains"]:
-        raise ValueError("thiếu danh sách chains")
+        raise ValueError("missing chains list")
     chains = data["chains"][:MAX_CHAINS]
     if not all(isinstance(c, dict) for c in chains):
-        raise ValueError("mỗi chain phải là một đối tượng")
+        raise ValueError("each chain must be an object")
     return chains
 
 
 def generate_chains(assessment: Assessment, trace_text: str, llm, retries: int = 1,
                     today: Optional[date] = None) -> ChainResult:
-    """Sinh luật phối hợp. Không gọi LLM nếu kết luận không phải malicious/suspicious."""
+    """Generate correlation rules. The LLM is not called unless the verdict is malicious/suspicious."""
     if assessment.verdict not in ("malicious", "suspicious"):
-        return ChainResult(rules=[], skipped_reason=f"kết luận là {assessment.verdict}: không sinh luật")
+        return ChainResult(rules=[], skipped_reason=f"verdict is {assessment.verdict}: no rules generated")
 
     ground_check(assessment, trace_text)
     trace_norm = _norm(trace_text)
@@ -351,35 +352,35 @@ def generate_chains(assessment: Assessment, trace_text: str, llm, retries: int =
         feedback = ("\n\nThese rules were rejected:\n- " + "\n- ".join(problems)
                     + "\nCall the tool again with corrected rules.")
 
-    reason = None if best else "không sinh được luật phối hợp hợp lệ"
+    reason = None if best else "no valid correlation rule could be generated"
     return ChainResult(rules=best, skipped_reason=reason, errors=problems)
 
 
 def format_chain_report(result: ChainResult) -> str:
     if not result.rules:
-        lines = [f"LUẬT PHỐI HỢP: {result.skipped_reason or 'không có luật'}"]
+        lines = [f"CORRELATION RULES: {result.skipped_reason or 'none'}"]
         lines += [f"  ! {e}" for e in result.errors]
         return "\n".join(lines)
-    lines = [f"LUẬT PHỐI HỢP: {len(result.rules)} luật"]
+    lines = [f"CORRELATION RULES: {len(result.rules)} rule(s)"]
     for number, rule in enumerate(result.rules, 1):
-        status = "pySigma: HỢP LỆ" if rule.validated else "pySigma: CHƯA KIỂM TRA"
-        lines += ["", f"--- Luật phối hợp {number} ({status}) ---", rule.yaml.rstrip()]
+        status = "pySigma: VALID" if rule.validated else "pySigma: NOT VALIDATED"
+        lines += ["", f"--- Correlation rule {number} ({status}) ---", rule.yaml.rstrip()]
         lines += [f"  ! {w}" for w in rule.warnings]
     if result.errors:
-        lines += ["", "Các luật bị từ chối:"] + [f"  ! {e}" for e in result.errors]
-    lines += ["", "Lưu ý: luật mới được kiểm tra cú pháp, CHƯA backtest (xem src.eval.chain_backtest)."]
+        lines += ["", "Rejected rules:"] + [f"  ! {e}" for e in result.errors]
+    lines += ["", "Note: rules are syntax-checked only; run src.eval.chain_backtest to measure TP/FP."]
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def main() -> None:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Sinh luật phối hợp từ trace và kết quả thẩm định đã lưu")
+    ap = argparse.ArgumentParser(description="Generate correlation rules from a saved trace and assessment")
     ap.add_argument("--trace-file", required=True)
-    ap.add_argument("--assessment", required=True, help="file .assessment.json")
-    ap.add_argument("--out", default=None, help="thư mục lưu file .chain.yml")
+    ap.add_argument("--assessment", required=True, help=".assessment.json file")
+    ap.add_argument("--out", default=None, help="output directory for the .chain.yml file")
     ap.add_argument("--model", default=None)
     ap.add_argument("--timeout", type=int, default=None)
     args = ap.parse_args()
@@ -402,9 +403,9 @@ def main() -> None:
         path = os.path.join(args.out, f"{stem}.chain.yml")
         with open(path, "w", encoding="utf-8") as f:
             f.write(result.yaml_text())
-        print(f"Đã lưu luật: {path}", file=sys.stderr)
-    print(f"[model={llm.model} | token vào={llm.usage['input_tokens']} "
-          f"ra={llm.usage['output_tokens']}]", file=sys.stderr)
+        print(f"Rules saved: {path}", file=sys.stderr)
+    print(f"[model={llm.model} | tokens in={llm.usage['input_tokens']} "
+          f"out={llm.usage['output_tokens']}]", file=sys.stderr)
 
 
 if __name__ == "__main__":

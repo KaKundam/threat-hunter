@@ -106,7 +106,7 @@ def test_refinement_removes_false_positive_and_keeps_true_positive():
 
     message = llm.calls[0]["user"]
     assert "UNTRUSTED LOG DATA (begin)" in message
-    assert "delete HKCU" in message                         # sự kiện FP được đưa cho mô hình
+    assert "delete HKCU" in message                         # the FP event is shown to the model
     assert '"attack_events_total": 1' in message
     assert "REFINING" in llm.calls[0]["system"]
 
@@ -120,7 +120,7 @@ def test_revision_that_loses_the_attack_event_is_rejected_then_retried():
     outcome = run(BROAD_RULE, llm)
 
     assert [s.accepted for s in outcome.steps] == [False, True]
-    assert "mất sự kiện tấn công" in outcome.steps[0].note
+    assert "lost attack events" in outcome.steps[0].note
     assert "rejected" in llm.calls[1]["user"] and "attack events" in llm.calls[1]["user"]
     assert (outcome.final.tp, outcome.final.fp) == (1, 0)
 
@@ -137,13 +137,13 @@ def test_rejected_spec_and_malformed_answer_consume_rounds_with_feedback():
         {"field": "CommandLine", "op": "contains", "values": [RUN]},
         {"field": "CommandLine", "op": "contains", "values": [" add "]},
     ])
-    llm = FakeLLM(ValueError("không phải JSON"), {"rules": [duplicate]}, {"rules": [spec()]})
+    llm = FakeLLM(ValueError("not JSON"), {"rules": [duplicate]}, {"rules": [spec()]})
     outcome = run(BROAD_RULE, llm, rounds=3)
 
     assert [s.accepted for s in outcome.steps] == [False, False, True]
-    assert "không phải JSON" in outcome.steps[0].note
-    assert "trùng điều kiện" in outcome.steps[1].note
-    assert "trùng điều kiện" in llm.calls[2]["user"]        # lỗi lint được phản hồi lại
+    assert "not JSON" in outcome.steps[0].note
+    assert "duplicate condition" in outcome.steps[1].note
+    assert "duplicate condition" in llm.calls[2]["user"]    # the lint error is fed back
     assert outcome.final.fp == 0
 
 
@@ -157,7 +157,7 @@ def test_unchanged_rules_do_not_count_as_improvement():
 
     assert not outcome.improved and outcome.final_yaml == BROAD_RULE
     assert [s.accepted for s in outcome.steps] == [False, False]
-    assert all("FP không giảm" in s.note for s in outcome.steps)
+    assert all("FP did not decrease" in s.note for s in outcome.steps)
     assert outcome.final.fp == 1
 
 

@@ -44,5 +44,5 @@ def test_aggregate_and_markdown_compare_single_and_chain_rules():
     assert (agg["chains"], agg["attack_chains"], agg["attack_chains_with_tp"]) == (1, 1, 1)
     assert agg["chains_with_benign_fp"] == 0 and agg["chains_with_own_fp"] == 0
     text = render_markdown([score], agg, {"started": "t", "model": "m", "min_score": 4, "benign_logs": 1})
-    assert "## Luật phối hợp (backtest)" in text and "## So sánh luật đơn với luật phối hợp" in text
-    assert "| Nhắm vào tấn công và bắt được nó | 1/1 | 1/1 |" in text
+    assert "## Correlation rules (backtest)" in text and "## Single-event vs correlation rules" in text
+    assert "| Targeting the attack and catching it | 1/1 | 1/1 |" in text

@@ -1,9 +1,9 @@
-"""Nạp log vào Neo4j bằng một hàm: nhận file .evtx hoặc .jsonl.
+"""Load a log into Neo4j with one call: accepts an .evtx or a .jsonl file.
 
-- .evtx : tự đổi sang .jsonl (cần thư viện evtx và src/ingest/evtx_to_jsonl.py), bỏ qua nếu file
-          .jsonl cùng tên đã có và mới hơn.
-- .jsonl: dùng trực tiếp.
-Nạp lặp lại cùng một log không tạo dữ liệu trùng.
+- .evtx : converted to .jsonl automatically (needs the evtx package and src/ingest/evtx_to_jsonl.py);
+          skipped when a .jsonl with the same name already exists and is newer.
+- .jsonl: used as is.
+Loading the same log again creates no duplicate data.
 """
 import os
 import time
@@ -25,12 +25,12 @@ class IngestResult:
 
 
 def ensure_jsonl(path: str, convert: Optional[Callable[[str, str], Any]] = None) -> Tuple[str, bool]:
-    """Trả về (đường dẫn jsonl, đã chuyển đổi hay chưa)."""
+    """Returns (JSONL path, whether a conversion happened)."""
     lower = path.lower()
     if lower.endswith(".jsonl"):
         return path, False
     if not lower.endswith(".evtx"):
-        raise ValueError("Chỉ hỗ trợ file .evtx hoặc .jsonl")
+        raise ValueError("Only .evtx and .jsonl files are supported")
 
     target = os.path.splitext(path)[0] + ".jsonl"
     if os.path.exists(target) and os.path.getmtime(target) >= os.path.getmtime(path):
@@ -40,8 +40,8 @@ def ensure_jsonl(path: str, convert: Optional[Callable[[str, str], Any]] = None)
             from src.ingest.evtx_to_jsonl import convert as default_convert
         except ImportError as exc:
             raise RuntimeError(
-                "Không đổi được .evtx sang .jsonl: thiếu src/ingest/evtx_to_jsonl.py hoặc "
-                "thư viện evtx (pip install evtx)") from exc
+                "Cannot convert .evtx to .jsonl: src/ingest/evtx_to_jsonl.py or the evtx package "
+                "is missing (pip install evtx)") from exc
         convert = default_convert
     convert(path, target)
     return target, True
@@ -56,7 +56,7 @@ def _default_parse(path: str, drop_noise: bool):
 
 def ingest_log(path: str, loader, drop_noise: bool = True, wipe: bool = False,
                batch_size: int = 1000, convert=None, parse=None) -> IngestResult:
-    """Đổi định dạng (nếu cần) rồi nạp vào Neo4j qua `loader` (src.graph.loader.GraphLoader)."""
+    """Convert if needed, then load into Neo4j through `loader` (src.graph.loader.GraphLoader)."""
     jsonl_path, converted = ensure_jsonl(path, convert)
     parse = parse or _default_parse
 
@@ -65,7 +65,7 @@ def ingest_log(path: str, loader, drop_noise: bool = True, wipe: bool = False,
     if wipe:
         loader.wipe()
     events, stats = parse(jsonl_path, drop_noise)
-    loaded = loader.load(events, batch_size)       # tiêu thụ hết `events`, nên stats đã đầy đủ
+    loaded = loader.load(events, batch_size)       # consumes `events`, so stats are complete afterwards
 
     return IngestResult(
         jsonl_path=jsonl_path, converted=converted,

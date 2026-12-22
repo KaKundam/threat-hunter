@@ -94,9 +94,9 @@ def test_structured_spec_becomes_valid_sigma_yaml():
     assert doc["logsource"] == {"category": "process_creation", "product": "windows"}
     assert doc["level"] == "high" and doc["status"] == "experimental"
     assert doc["date"] == "2026/11/25"
-    assert doc["tags"] == ["attack.t1036.003"]                      # T9999 bị bỏ
+    assert doc["tags"] == ["attack.t1036.003"]                      # T9999 dropped
     assert any("T9999" in w for w in rule.warnings)
-    assert "&id" not in rule.yaml and "*id" not in rule.yaml        # không có alias YAML
+    assert "&id" not in rule.yaml and "*id" not in rule.yaml        # no YAML aliases
 
 
 def test_benign_verdict_skips_without_calling_llm():
@@ -111,7 +111,7 @@ def test_only_user_message_carries_usable_iocs_and_untrusted_marker():
     run(llm)
     user = llm.calls[0]["user"]
     assert "usable_iocs" in user and "UNTRUSTED LOG DATA (begin)" in user
-    # hash dùng chung với tiến trình hợp lệ không nằm trong usable_iocs
+    # a hash shared with a legitimate process is not in usable_iocs
     assert '"type": "sha256"' not in user
 
 
@@ -122,23 +122,23 @@ def test_rule_on_legit_binary_only_is_rejected_then_corrected():
     result = run(llm)
     assert len(result.rules) == 1 and len(llm.calls) == 2
     assert "rejected" in llm.calls[1]["user"]
-    assert "hệ thống hợp lệ" in llm.calls[1]["user"]
+    assert "legitimate system binary" in llm.calls[1]["user"]
 
 
 def test_malformed_response_is_retried():
-    llm = FakeLLM(ValueError("không phải JSON"), {"rules": [renamed_spec()]})
+    llm = FakeLLM(ValueError("not JSON"), {"rules": [renamed_spec()]})
     result = run(llm)
     assert len(result.rules) == 1 and len(llm.calls) == 2
 
 
 def test_control_character_in_value_is_rejected():
     mangled = renamed_spec(selection=[
-        {"field": "Image", "op": "contains", "values": ["Users\tREM"]},      # \t bị hiểu thành tab
+        {"field": "Image", "op": "contains", "values": ["Users\tREM"]},      # \t is read as a tab
         {"field": "CommandLine", "op": "contains", "values": ["Invoke-WebRequest"]},
     ], filter=[])
     result = run(FakeLLM({"rules": [mangled]}, {"rules": [mangled]}))
     assert result.rules == []
-    assert any("ký tự điều khiển" in e for e in result.errors)
+    assert any("control character" in e for e in result.errors)
 
 
 def test_field_must_belong_to_logsource_category():
@@ -162,8 +162,8 @@ def test_known_benign_artifact_and_duplicate_conditions_rejected():
     ])
     result = run(FakeLLM({"rules": [artifact, duplicate]}, {"rules": [artifact, duplicate]}))
     joined = " ".join(result.errors)
-    assert "tự sinh" in joined and "trùng điều kiện" in joined
-    assert "contains_all" in joined                                   # thông báo chỉ rõ cách giữ nghĩa AND
+    assert "tool-generated" in joined and "duplicate condition" in joined
+    assert "contains_all" in joined                                   # the message explains how to keep AND semantics
 
 
 def test_suspicious_verdict_caps_level_and_private_ip_warns():
@@ -177,15 +177,15 @@ def test_suspicious_verdict_caps_level_and_private_ip_warns():
     result = run(FakeLLM({"rules": [net]}), verdict="suspicious")
     rule = result.rules[0]
     assert yaml.safe_load(rule.yaml)["level"] == "medium"
-    assert any("hạ level" in w for w in rule.warnings)
-    assert any("IP riêng" in w for w in rule.warnings)
-    assert "tags" not in yaml.safe_load(rule.yaml)                 # không có attack_ids
+    assert any("level lowered" in w for w in rule.warnings)
+    assert any("private IP" in w for w in rule.warnings)
+    assert "tags" not in yaml.safe_load(rule.yaml)                 # no attack_ids
 
 
 def test_validate_yaml_with_missing_and_stubbed_pysigma():
     saved = {name: sys.modules.get(name) for name in ("sigma", "sigma.rule")}
     try:
-        sys.modules["sigma.rule"] = None                           # import sẽ báo ImportError
+        sys.modules["sigma.rule"] = None                           # the import raises ImportError
         assert validate_yaml("title: x") == (False, [])
 
         package, module = types.ModuleType("sigma"), types.ModuleType("sigma.rule")

@@ -1,22 +1,25 @@
-r"""Đánh giá hệ thống trên nhiều kịch bản tấn công và các log lành tính tách riêng.
+r"""Evaluate the system on several attack scenarios and on separate (held-out) benign logs.
 
-Với mỗi kịch bản (một log Sysmon + danh sách ProcessGuid thuộc cuộc tấn công):
-  1. Nạp log vào đồ thị sạch, tự tìm seed (src.hunt.seeds).
-  2. "Seed recall": có seed nào mà chuỗi truy vết của nó chứa tiến trình tấn công không?
-  3. AI thẩm định các seed (bỏ qua khi dùng --seeds-only):
-       - kết luận đúng (malicious/suspicious) cho seed tấn công?
-       - mã ATT&CK kỳ vọng có xuất hiện không (khớp đúng, hoặc khớp ở mức kỹ thuật cha)?
-       - seed KHÔNG thuộc tấn công mà bị kết luận malicious/suspicious là "báo động giả".
-  4. Luật Sigma sinh ra (đơn và phối hợp) được backtest: trên chính log kịch bản (bắt được tiến
-     trình tấn công không, có khớp nhầm không) và trên các log lành tính tách riêng (số lần khớp
-     nhầm). Báo cáo có bảng so sánh luật đơn với luật phối hợp.
+For each scenario (one Sysmon log + the ProcessGuids of the attack processes):
+  1. Load the log into a clean graph and find seeds automatically (src.hunt.seeds).
+  2. "Seed recall": does any seed's trace contain an attack process?
+  3. The AI assesses the seeds (skipped with --seeds-only):
+       - correct verdict (malicious/suspicious) for the attack seed?
+       - is the expected ATT&CK technique reported (exact, or at parent-technique level)?
+       - a seed NOT belonging to the attack judged malicious/suspicious is a "false alarm".
+  4. The generated Sigma rules (single-event and correlation) are backtested on the scenario log
+     (does the rule catch the attack, does it misfire) and on the held-out benign logs (number of
+     false matches). The report compares single-event with correlation rules.
+  5. Optional (--flat): a flat-log baseline in which the AI only sees the seed's own events, to
+     measure what the graph context adds (src.eval.flat_baseline).
 
-CẢNH BÁO: lệnh này XÓA đồ thị Neo4j hiện tại trước mỗi kịch bản (để các log không lẫn vào nhau),
-nên bắt buộc phải thêm --yes-wipe.
+WARNING: this command DELETES the current Neo4j graph before each scenario (so that logs never
+mix), therefore --yes-wipe is mandatory.
 
-Chạy từ thư mục gốc dự án, trong .venv:
-    python -m src.eval.evaluate --seeds-only --yes-wipe      # miễn phí: chỉ đo khả năng tìm seed
-    python -m src.eval.evaluate --yes-wipe                    # đầy đủ (gọi AI)
+Run from the project root, inside .venv:
+    python -m src.eval.evaluate --seeds-only --yes-wipe      # free: seeding only
+    python -m src.eval.evaluate --yes-wipe                    # full run (calls the AI)
+    python -m src.eval.evaluate --yes-wipe --flat             # full run + flat-log baseline
 """
 import argparse
 import json
@@ -37,7 +40,7 @@ from src.hunt.seeds import SeedCandidate
 ALERT_VERDICTS = ("malicious", "suspicious")
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class RuleScore:
@@ -47,26 +50,26 @@ class RuleScore:
     validated: bool = False
     supported: bool = True
     error: Optional[str] = None
-    tp: int = 0                      # sự kiện tấn công được luật bắt (trên log kịch bản)
-    positives: int = 0               # sự kiện tấn công thuộc loại log của luật
-    fp_own: int = 0                  # khớp nhầm trên log kịch bản
-    benign_fp: int = 0               # khớp trên các log lành tính (mọi lần khớp đều là FP)
-    benign_events: int = 0           # số sự kiện lành tính được đánh giá
+    tp: int = 0                      # attack events caught by the rule (scenario log)
+    positives: int = 0               # attack events in the rule's log source
+    fp_own: int = 0                  # false matches on the scenario log
+    benign_fp: int = 0               # matches on benign logs (every match is an FP)
+    benign_events: int = 0           # benign events evaluated
 
 
 @dataclass
 class ChainScore:
-    """Điểm của một luật phối hợp. Đơn vị là TIẾN TRÌNH (một lần khớp = một tiến trình neo)."""
+    """Score of one correlation rule. The unit is the PROCESS (one match = one anchor process)."""
     title: str
     seed_name: str
     validated: bool = False
     supported: bool = True
     error: Optional[str] = None
-    tp: int = 0                      # tiến trình tấn công được chuỗi bắt
-    positives: int = 0               # tiến trình tấn công có mặt trong log kịch bản
-    fp_own: int = 0                  # tiến trình lành tính bị khớp trên log kịch bản
-    benign_fp: int = 0               # tiến trình bị khớp trên các log lành tính
-    benign_anchors: int = 0          # số tiến trình lành tính được xét
+    tp: int = 0                      # attack processes caught by the chain
+    positives: int = 0               # attack processes present in the scenario log
+    fp_own: int = 0                  # benign processes matched on the scenario log
+    benign_fp: int = 0               # processes matched on the benign logs
+    benign_anchors: int = 0          # benign processes considered
 
 
 @dataclass
@@ -86,7 +89,7 @@ class ScenarioScore:
     false_alarm_seeds: int = 0
     rules: List[RuleScore] = field(default_factory=list)
     chains: List[ChainScore] = field(default_factory=list)
-    # Đường cơ sở log phẳng (None = không chạy). Cùng seed, cùng mô hình; AI chỉ thấy sự kiện của chính seed.
+    # Flat-log baseline (not run unless flat_ran). Same seeds, same model; the AI only sees the seed's own events.
     flat_ran: bool = False
     flat_verdict: Optional[str] = None
     flat_verdict_ok: Optional[bool] = None
@@ -97,18 +100,18 @@ class ScenarioScore:
     errors: List[str] = field(default_factory=list)
 
 
-# ------------------------------------------------------------ chấm điểm (logic thuần)
+# ------------------------------------------------------------ scoring (pure logic)
 
 def guid_of(key: str) -> str:
-    """'DESKTOP|{guid}' -> '{guid}' (chữ thường)."""
+    """'DESKTOP|{guid}' -> '{guid}' (lower case)."""
     return key.split("|", 1)[-1].lower()
 
 
 def neutral_guids_for(scenario: dict, scenarios: List[dict]) -> Set[str]:
-    """GUID cần coi là trung lập khi chấm `scenario`.
+    """GUIDs treated as neutral when scoring `scenario`.
 
-    Gồm tiến trình tấn công của MỌI kịch bản khác (dù nằm ở log nào, vì log chưa dọn sạch có thể
-    mang theo lịch sử của kịch bản cũ) và danh sách `neutral_guids` khai báo riêng cho kịch bản.
+    The attack processes of EVERY other scenario (whichever log they are in, because an uncleaned
+    log may carry the history of an earlier scenario) plus the scenario's own `neutral_guids`.
     """
     neutral = {str(g).lower() for other in scenarios if other["id"] != scenario["id"]
                for g in other.get("attack_guids") or []}
@@ -117,7 +120,7 @@ def neutral_guids_for(scenario: dict, scenarios: List[dict]) -> Set[str]:
 
 
 def technique_match(expected: str, found_ids: List[str]) -> Tuple[bool, bool]:
-    """(khớp đúng, khớp ở mức kỹ thuật cha). Ví dụ kỳ vọng T1053.005 mà tìm thấy T1053.002 -> (False, True)."""
+    """(exact match, parent-technique match). E.g. expected T1053.005, found T1053.002 -> (False, True)."""
     expected = expected.strip().upper()
     ids = [i.strip().upper() for i in found_ids]
     return expected in ids, any(i.split(".")[0] == expected.split(".")[0] for i in ids)
@@ -137,7 +140,7 @@ def _score_rule(rule_yaml: str, title_hint: str, seed_name: str, validated: bool
     own = evaluate_rule(compiled, scenario_events, scenario_id, attack, neutral)
     score.tp, score.positives, score.fp_own = own.tp or 0, own.positives or 0, own.fp or 0
     for events in benign_events.values():
-        report = evaluate_rule(compiled, events, scenario_id, set(), set())   # mọi lần khớp là FP
+        report = evaluate_rule(compiled, events, scenario_id, set(), set())   # every match is an FP
         score.benign_fp += len(report.matches)
         score.benign_events += report.evaluated
     return score
@@ -154,7 +157,7 @@ def _score_chain(chain_yaml: str, seed_name: str, validated: bool, attack: Set[s
         own = evaluate_chain(chain, scenario_events, scenario_id, attack, neutral)
         score.tp, score.positives, score.fp_own = own.tp or 0, own.positives or 0, own.fp or 0
         for events in benign_events.values():
-            report = evaluate_chain(chain, events, scenario_id, set(), set())     # mọi lần khớp là FP
+            report = evaluate_chain(chain, events, scenario_id, set(), set())     # every match is an FP
             score.benign_fp += len(report.matches)
             score.benign_anchors += report.anchors
         scores.append(score)
@@ -165,7 +168,7 @@ def score_scenario(scenario: dict, seeds: List[SeedCandidate], trace_guids: Dict
                    results: List[HuntResult], scenario_events: List[LogEvent],
                    benign_events: Dict[str, List[LogEvent]], neutral_guids: Set[str],
                    flat_results: Optional[List[HuntResult]] = None) -> ScenarioScore:
-    """Chấm điểm một kịch bản từ các kết quả đã có (không gọi Neo4j hay AI)."""
+    """Score one scenario from existing results (no Neo4j or AI calls)."""
     sid = scenario["id"]
     attack = {str(g).lower() for g in scenario.get("attack_guids") or []}
     by_key = {r.seed.key: r for r in results}
@@ -180,7 +183,7 @@ def score_scenario(scenario: dict, seeds: List[SeedCandidate], trace_guids: Dict
                           n_seeds=len(seeds), seed_found=bool(attack_seeds))
 
     if attack_seeds:
-        best = attack_seeds[0]                                  # seeds đã xếp theo điểm giảm dần
+        best = attack_seeds[0]                                  # seeds are sorted by descending score
         score.attack_seed, score.attack_seed_rank = best.name, seeds.index(best) + 1
         result = by_key.get(best.key)
         if result and result.assessment:
@@ -221,7 +224,7 @@ def score_scenario(scenario: dict, seeds: List[SeedCandidate], trace_guids: Dict
                 score.flat_verdict_ok = flat.assessment.verdict in ALERT_VERDICTS
                 score.flat_technique_exact, score.flat_technique_parent = technique_match(score.technique, ids)
             elif flat and flat.error:
-                score.errors.append(f"[log phẳng] {attack_seeds[0].name}: {flat.error}")
+                score.errors.append(f"[flat log] {attack_seeds[0].name}: {flat.error}")
         for seed in seeds:
             flat = flat_by_key.get(seed.key)
             if kinds[seed.key] == "benign" and flat and flat.assessment and flat.assessment.verdict in ALERT_VERDICTS:
@@ -321,129 +324,129 @@ def aggregate(scores: List[ScenarioScore]) -> Dict[str, Any]:
     }
 
 
-# ------------------------------------------------------------ báo cáo
+# ------------------------------------------------------------ reporting
 
 def _pct(value: Optional[float]) -> str:
     return "n/a" if value is None else f"{value:.0%}"
 
 
 def _yn(value: Optional[bool]) -> str:
-    return "-" if value is None else ("có" if value else "không")
+    return "-" if value is None else ("yes" if value else "no")
 
 
 def render_markdown(scores: List[ScenarioScore], agg: Dict[str, Any], meta: Dict[str, Any]) -> str:
-    lines = ["# Kết quả đánh giá", "",
-             f"- Thời điểm: {meta.get('started', '?')} | mô hình: `{meta.get('model', '(không dùng AI)')}`",
-             f"- Ngưỡng seed: {meta.get('min_score', '?')} điểm | log lành tính tách riêng: {meta.get('benign_logs', 0)} file", "",
-             "## Theo kịch bản", "",
-             "| Kịch bản | Kỹ thuật | Sự kiện | Seed | Tìm thấy seed tấn công | Kết luận | Đúng kết luận | ATT&CK đúng | ATT&CK (mức cha) | Báo động giả | Số luật |",
+    lines = ["# Evaluation Results", "",
+             f"- Run: {meta.get('started', '?')} | model: `{meta.get('model', '(no AI)')}`",
+             f"- Seed threshold: {meta.get('min_score', '?')} points | held-out benign logs: {meta.get('benign_logs', 0)} file(s)", "",
+             "## Per scenario", "",
+             "| Scenario | Technique | Events | Seeds | Attack seed found | Verdict | Verdict correct | ATT&CK exact | ATT&CK (parent) | False alarms | Rules |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for s in scores:
-        found = f"có (hạng {s.attack_seed_rank}: {s.attack_seed})" if s.seed_found else "KHÔNG"
+        found = f"yes (rank {s.attack_seed_rank}: {s.attack_seed})" if s.seed_found else "NO"
         lines.append(f"| {s.id} | {s.technique} | {s.n_events} | {s.n_seeds} | {found} | {s.attack_verdict or '-'} | "
                      f"{_yn(s.verdict_ok)} | {_yn(s.technique_exact)} | {_yn(s.technique_parent)} | "
                      f"{s.false_alarm_seeds}/{s.benign_seeds} | {len(s.rules)} |")
-    lines += ["", "## Luật Sigma (backtest)", "",
-              "| Kịch bản | Luật | Loại log | pySigma | TP/tiến trình tấn công | FP trên log kịch bản | FP trên log lành tính |",
+    lines += ["", "## Single-event Sigma rules (backtest)", "",
+              "| Scenario | Rule | Log source | pySigma | TP / attack events | FP on scenario log | FP on benign logs |",
               "|---|---|---|---|---|---|---|"]
     for s in scores:
         for r in s.rules:
             if not r.supported:
-                lines.append(f"| {s.id} | {r.title[:60]} | - | - | không đánh giá được: {str(r.error)[:60]} | - | - |")
+                lines.append(f"| {s.id} | {r.title[:60]} | - | - | not evaluable: {str(r.error)[:60]} | - | - |")
                 continue
-            lines.append(f"| {s.id} | {r.title[:60]} | {r.category} | {'hợp lệ' if r.validated else 'chưa kiểm tra'} | "
+            lines.append(f"| {s.id} | {r.title[:60]} | {r.category} | {'valid' if r.validated else 'not validated'} | "
                          f"{r.tp}/{r.positives} | {r.fp_own} | {r.benign_fp}/{r.benign_events} |")
-    lines += ["", "## Luật phối hợp (backtest)", "",
-              "| Kịch bản | Luật | pySigma | TP/tiến trình tấn công | FP trên log kịch bản (tiến trình) | FP trên log lành tính (tiến trình) |",
+    lines += ["", "## Correlation rules (backtest)", "",
+              "| Scenario | Rule | pySigma | TP / attack processes | FP on scenario log (processes) | FP on benign logs (processes) |",
               "|---|---|---|---|---|---|"]
     for s in scores:
         for c in s.chains:
             if not c.supported:
-                lines.append(f"| {s.id} | {c.title[:60]} | - | không đánh giá được: {str(c.error)[:60]} | - | - |")
+                lines.append(f"| {s.id} | {c.title[:60]} | - | not evaluable: {str(c.error)[:60]} | - | - |")
                 continue
-            lines.append(f"| {s.id} | {c.title[:60]} | {'hợp lệ' if c.validated else 'chưa kiểm tra'} | "
+            lines.append(f"| {s.id} | {c.title[:60]} | {'valid' if c.validated else 'not validated'} | "
                          f"{c.tp}/{c.positives} | {c.fp_own} | {c.benign_fp}/{c.benign_anchors} |")
     benign_rate = "n/a" if agg["benign_fp_per_1000"] is None else f"{agg['benign_fp_per_1000']:.2f}"
-    lines += ["", "## Tổng hợp", "",
+    lines += ["", "## Summary", "",
               f"- Seed recall: **{agg['seed_found']}/{agg['scenarios']}** ({_pct(agg['seed_recall'])})",
-              f"- Kết luận đúng (trên các kịch bản có seed và đã thẩm định): **{agg['verdict_ok']}/{agg['judged']}** ({_pct(agg['verdict_accuracy'])})",
-              f"- ATT&CK khớp đúng: {agg['technique_exact']}/{agg['judged']} | khớp ở mức kỹ thuật cha: {agg['technique_parent']}/{agg['judged']}",
-              f"- Báo động giả (seed không thuộc tấn công bị kết luận độc hại/đáng ngờ): {agg['false_alarm_seeds']}/{agg['benign_seeds']} ({_pct(agg['false_alarm_rate'])})",
-              f"- Luật: {agg['rules']} sinh ra, {agg['rules_validated']} được pySigma xác nhận, {agg['rules_supported']} backtest được",
-              f"- Luật nhắm vào tiến trình tấn công mà thực sự bắt được nó: {agg['attack_rules_with_tp']}/{agg['attack_rules']}",
-              f"- Luật khớp nhầm trên chính log kịch bản: {agg['rules_with_own_fp']}",
-              f"- Khớp nhầm trên log lành tính tách riêng: {agg['benign_fp']} lần trên {agg['benign_events']} sự kiện đã đánh giá "
-              f"({benign_rate} trên 1000 sự kiện); {agg['rules_with_benign_fp']} luật có ít nhất một lần khớp nhầm",
-              "", "## So sánh luật đơn với luật phối hợp", "",
-              "| | Luật đơn | Luật phối hợp |", "|---|---|---|",
-              f"| Sinh ra / backtest được | {agg['rules']} / {agg['rules_supported']} | {agg['chains']} / {agg['chains_supported']} |",
-              f"| Nhắm vào tấn công và bắt được nó | {agg['attack_rules_with_tp']}/{agg['attack_rules']} | {agg['attack_chains_with_tp']}/{agg['attack_chains']} |",
-              f"| Số luật khớp nhầm trên log kịch bản | {agg['rules_with_own_fp']}/{agg['rules_supported']} | {agg['chains_with_own_fp']}/{agg['chains_supported']} |",
-              f"| Số luật khớp nhầm trên log lành tính | {agg['rules_with_benign_fp']}/{agg['rules_supported']} | {agg['chains_with_benign_fp']}/{agg['chains_supported']} |",
-              f"| Tổng lần khớp nhầm trên log lành tính (đơn vị) | {agg['benign_fp']} (sự kiện) | {agg['chain_benign_fp']} (tiến trình) |",
-              "", "Lưu ý: hai dòng cuối đơn vị khác nhau (sự kiện và tiến trình) nên chỉ so sánh trực tiếp tỷ lệ số luật có khớp nhầm.",
-              "", "## Giới hạn khi đọc số liệu", "",
-              "- Số kịch bản ít: tỷ lệ chỉ mang tính chỉ báo, không phải ước lượng thống kê.",
-              "- Seed providers được viết trước khi xem kết quả; kỹ thuật không có dấu hiệu nào trong số đó sẽ bị bỏ sót (seed recall thấp là kết quả thật).",
-              "- FP trên log lành tính chỉ đáng tin khi log đó đủ dài, đa dạng và tuyệt đối không chứa tấn công; "
-              "cấu hình Sysmon ghi rất ít sự kiện mạng nên luật loại network_connection có ít dữ liệu để thử.",
-              "- Kết luận của mô hình ngôn ngữ có tính ngẫu nhiên: nên chạy lại vài lần và báo cáo khoảng dao động."]
+              f"- Correct verdicts (scenarios with an assessed attack seed): **{agg['verdict_ok']}/{agg['judged']}** ({_pct(agg['verdict_accuracy'])})",
+              f"- ATT&CK exact match: {agg['technique_exact']}/{agg['judged']} | parent-technique match: {agg['technique_parent']}/{agg['judged']}",
+              f"- False alarms (non-attack seeds judged malicious/suspicious): {agg['false_alarm_seeds']}/{agg['benign_seeds']} ({_pct(agg['false_alarm_rate'])})",
+              f"- Rules: {agg['rules']} generated, {agg['rules_validated']} validated by pySigma, {agg['rules_supported']} backtestable",
+              f"- Rules targeting the attack that actually catch it: {agg['attack_rules_with_tp']}/{agg['attack_rules']}",
+              f"- Rules with false matches on the scenario log: {agg['rules_with_own_fp']}",
+              f"- False matches on held-out benign logs: {agg['benign_fp']} on {agg['benign_events']} evaluated events "
+              f"({benign_rate} per 1,000 events); {agg['rules_with_benign_fp']} rule(s) with at least one false match",
+              "", "## Single-event vs correlation rules", "",
+              "| | Single-event | Correlation |", "|---|---|---|",
+              f"| Generated / backtestable | {agg['rules']} / {agg['rules_supported']} | {agg['chains']} / {agg['chains_supported']} |",
+              f"| Targeting the attack and catching it | {agg['attack_rules_with_tp']}/{agg['attack_rules']} | {agg['attack_chains_with_tp']}/{agg['attack_chains']} |",
+              f"| Rules with false matches on the scenario log | {agg['rules_with_own_fp']}/{agg['rules_supported']} | {agg['chains_with_own_fp']}/{agg['chains_supported']} |",
+              f"| Rules with false matches on benign logs | {agg['rules_with_benign_fp']}/{agg['rules_supported']} | {agg['chains_with_benign_fp']}/{agg['chains_supported']} |",
+              f"| Total false matches on benign logs (unit) | {agg['benign_fp']} (events) | {agg['chain_benign_fp']} (processes) |",
+              "", "Note: the units of the last row differ (events vs processes); compare only the share of rules with false matches.",
+              "", "## Reading the numbers", "",
+              "- Few scenarios: rates are indicative, not statistical estimates.",
+              "- Seed providers were written before looking at results; techniques without any of their indicators are missed (low seed recall is a genuine result).",
+              "- Benign-log FPs are only meaningful if that log is long, varied and strictly attack-free; "
+              "the Sysmon configuration logs few network events, so network_connection rules have little data to test on.",
+              "- Language-model verdicts are stochastic: repeat the run several times and report the spread."]
     if agg["flat_ran"]:
         lines += _flat_section(scores, agg)
     for s in scores:
         for error in s.errors:
-            lines.append(f"- Lỗi ở {s.id}: {error}")
+            lines.append(f"- Error in {s.id}: {error}")
     return "\n".join(lines) + "\n"
 
 
 def _flat_section(scores: List[ScenarioScore], agg: Dict[str, Any]) -> List[str]:
     n = agg["flat_judged"]
-    lines = ["", "## Đồ thị so với log phẳng", "",
-             "Cùng seed, cùng mô hình, cùng prompt. Log phẳng: AI chỉ thấy sự kiện của chính tiến trình seed "
-             "(không tổ tiên, không hậu duệ, không FACTS liên tiến trình). Danh sách seed vẫn do đồ thị chọn.", "",
-             "| Kịch bản | Kết luận (đồ thị) | Kết luận (phẳng) | ATT&CK đúng (đồ thị) | ATT&CK đúng (phẳng) | Luật (đồ thị / phẳng) |",
+    lines = ["", "## Graph vs flat log", "",
+             "Same seeds, same model, same prompts. Flat log: the AI only sees the events of the seed process itself "
+             "(no ancestors, no descendants, no cross-process FACTS). The seed list is still chosen with the graph.", "",
+             "| Scenario | Verdict (graph) | Verdict (flat) | ATT&CK exact (graph) | ATT&CK exact (flat) | Rules (graph / flat) |",
              "|---|---|---|---|---|---|"]
     for s in scores:
         if not s.flat_ran:
             continue
         lines.append(f"| {s.id} | {s.attack_verdict or '-'} | {s.flat_verdict or '-'} | {_yn(s.technique_exact)} | "
                      f"{_yn(s.flat_technique_exact)} | {len(s.rules)} / {len(s.flat_rules)} |")
-    lines += ["", "| Thước đo | Đồ thị | Log phẳng |", "|---|---|---|",
-              f"| Kết luận đúng (seed tấn công) | {agg['flat_graph_verdict_ok_same_set']}/{n} | {agg['flat_verdict_ok']}/{n} |",
-              f"| ATT&CK khớp đúng | {agg['flat_graph_technique_exact_same_set']}/{n} | {agg['flat_technique_exact']}/{n} |",
-              f"| ATT&CK khớp ở mức kỹ thuật cha | {agg['flat_graph_technique_parent_same_set']}/{n} | {agg['flat_technique_parent']}/{n} |",
-              f"| Báo động giả (seed lành tính bị kết luận độc hại/đáng ngờ) | {agg['flat_graph_false_alarm_seeds']}/{agg['flat_benign_seeds']} | {agg['flat_false_alarm_seeds']}/{agg['flat_benign_seeds']} |",
-              f"| Luật sinh ra / backtest được | {agg['flat_graph_rules']} / {agg['flat_graph_rules_supported']} | {agg['flat_rules']} / {agg['flat_rules_supported']} |",
-              f"| Luật nhắm vào tấn công và bắt được nó | {agg['flat_graph_attack_rules_with_tp']}/{agg['flat_graph_attack_rules']} | {agg['flat_attack_rules_with_tp']}/{agg['flat_attack_rules']} |",
-              f"| Luật khớp nhầm trên log kịch bản | {agg['flat_graph_rules_with_own_fp']}/{agg['flat_graph_rules_supported']} | {agg['flat_rules_with_own_fp']}/{agg['flat_rules_supported']} |",
-              f"| Luật khớp nhầm trên log lành tính | {agg['flat_graph_rules_with_benign_fp']}/{agg['flat_graph_rules_supported']} | {agg['flat_rules_with_benign_fp']}/{agg['flat_rules_supported']} |",
-              "", "Lưu ý: chỉ mang tính chỉ báo khi số kịch bản ít; kết luận của AI dao động giữa các lần chạy nên cần lặp lại; "
-              "bản log phẳng vẫn được xem trường Parent* nằm trong chính sự kiện tạo tiến trình (bảo đảm công bằng cho log phẳng)."]
+    lines += ["", "| Metric | Graph | Flat log |", "|---|---|---|",
+              f"| Correct verdict (attack seed) | {agg['flat_graph_verdict_ok_same_set']}/{n} | {agg['flat_verdict_ok']}/{n} |",
+              f"| ATT&CK exact match | {agg['flat_graph_technique_exact_same_set']}/{n} | {agg['flat_technique_exact']}/{n} |",
+              f"| ATT&CK parent-technique match | {agg['flat_graph_technique_parent_same_set']}/{n} | {agg['flat_technique_parent']}/{n} |",
+              f"| False alarms (benign seeds judged malicious/suspicious) | {agg['flat_graph_false_alarm_seeds']}/{agg['flat_benign_seeds']} | {agg['flat_false_alarm_seeds']}/{agg['flat_benign_seeds']} |",
+              f"| Rules generated / backtestable | {agg['flat_graph_rules']} / {agg['flat_graph_rules_supported']} | {agg['flat_rules']} / {agg['flat_rules_supported']} |",
+              f"| Rules targeting the attack and catching it | {agg['flat_graph_attack_rules_with_tp']}/{agg['flat_graph_attack_rules']} | {agg['flat_attack_rules_with_tp']}/{agg['flat_attack_rules']} |",
+              f"| Rules with false matches on the scenario log | {agg['flat_graph_rules_with_own_fp']}/{agg['flat_graph_rules_supported']} | {agg['flat_rules_with_own_fp']}/{agg['flat_rules_supported']} |",
+              f"| Rules with false matches on benign logs | {agg['flat_graph_rules_with_benign_fp']}/{agg['flat_graph_rules_supported']} | {agg['flat_rules_with_benign_fp']}/{agg['flat_rules_supported']} |",
+              "", "Note: indicative only with few scenarios; AI verdicts vary between runs, so repeat the run. "
+              "The flat variant still sees the Parent* fields of the seed's own creation event (to keep the baseline fair)."]
     return lines
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def main() -> int:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Đánh giá hệ thống trên nhiều kịch bản")
+    ap = argparse.ArgumentParser(description="Evaluate the system on several scenarios")
     ap.add_argument("--config", default="scenarios/evaluation.yaml")
-    ap.add_argument("--seeds-only", action="store_true", help="chỉ đo khả năng tìm seed, không gọi AI")
-    ap.add_argument("--yes-wipe", action="store_true", help="XÁC NHẬN cho phép xóa đồ thị Neo4j hiện tại")
+    ap.add_argument("--seeds-only", action="store_true", help="measure seeding only, no AI calls")
+    ap.add_argument("--yes-wipe", action="store_true", help="CONFIRM that the current Neo4j graph may be deleted")
     ap.add_argument("--min-score", type=int, default=4)
     ap.add_argument("--max-seeds", type=int, default=10)
     ap.add_argument("--out", default="data/eval")
-    ap.add_argument("--no-chains", action="store_true", help="không sinh luật phối hợp")
+    ap.add_argument("--no-chains", action="store_true", help="do not generate correlation rules")
     ap.add_argument("--flat", action="store_true",
-                    help="chạy thêm đường cơ sở log phẳng (AI chỉ thấy sự kiện của chính seed) để so sánh với đồ thị")
-    ap.add_argument("--lang", default="Vietnamese")
+                    help="also run the flat-log baseline (the AI only sees the seed's own events) for comparison")
+    ap.add_argument("--lang", default="English", help="language of the AI narrative fields")
     ap.add_argument("--model", default=None)
     ap.add_argument("--timeout", type=int, default=None)
     args = ap.parse_args()
 
     if not args.yes_wipe:
-        print("Lệnh này XÓA toàn bộ đồ thị Neo4j hiện tại trước mỗi kịch bản. Thêm --yes-wipe để xác nhận.")
+        print("This command DELETES the whole Neo4j graph before each scenario. Add --yes-wipe to confirm.")
         return 2
 
     load_dotenv()
@@ -457,13 +460,13 @@ def main() -> int:
         config = yaml.safe_load(f) or {}
     scenarios = config.get("scenarios") or []
     if not scenarios:
-        print(f"Không có kịch bản nào trong {args.config}")
+        print(f"No scenarios in {args.config}")
         return 2
 
     benign_events: Dict[str, List[LogEvent]] = {}
     for path in config.get("benign_logs") or []:
         benign_events[path] = load_events(ensure_jsonl(path)[0])
-        print(f"Log lành tính {path}: {len(benign_events[path])} sự kiện")
+        print(f"Benign log {path}: {len(benign_events[path])} events")
 
     uri, user, password = (os.environ[k] for k in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD"))
     llm = None
@@ -485,7 +488,7 @@ def main() -> int:
 
             seeds = find_seeds(tracer, args.min_score, args.max_seeds)
             trace_guids = {s.key: {guid_of(p.key) for p in tracer.trace(s.key).processes} for s in seeds}
-            print(f"  {len(events)} sự kiện -> {len(seeds)} seed: " + ", ".join(f"{s.name}({s.score})" for s in seeds))
+            print(f"  {len(events)} events -> {len(seeds)} seed(s): " + ", ".join(f"{s.name}({s.score})" for s in seeds))
 
             results: List[HuntResult] = []
             if seeds and llm is not None:
@@ -502,8 +505,8 @@ def main() -> int:
             score = score_scenario(scenario, seeds, trace_guids, results, events, benign_events, neutral,
                                    flat_results=flat_results)
             scores.append(score)
-            print(f"  tìm thấy seed tấn công: {'có' if score.seed_found else 'KHÔNG'}"
-                  + (f" | kết luận: {score.attack_verdict}" if score.attack_verdict else ""))
+            print(f"  attack seed found: {'yes' if score.seed_found else 'NO'}"
+                  + (f" | verdict: {score.attack_verdict}" if score.attack_verdict else ""))
     finally:
         loader.close()
         tracer.close()
@@ -518,9 +521,9 @@ def main() -> int:
     with open(report_path, "w", encoding="utf-8") as f:
         f.write(render_markdown(scores, agg, meta))
     print(f"\nSeed recall: {agg['seed_found']}/{agg['scenarios']}")
-    print(f"Báo cáo: {report_path}")
+    print(f"Report: {report_path}")
     if llm:
-        print(f"Token: {llm.usage['input_tokens']} vào / {llm.usage['output_tokens']} ra")
+        print(f"Tokens: {llm.usage['input_tokens']} in / {llm.usage['output_tokens']} out")
     return 0
 
 

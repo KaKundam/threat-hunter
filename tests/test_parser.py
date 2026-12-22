@@ -37,7 +37,7 @@ def test_process_create():
     assert e.parent_name == "services.exe"
     assert e.parent_key == f"{HOST}|{{34310ace-f84b-6b03-0b00-000000000c00}}"
     assert e.sha256 == "83d31f2478dc"
-    assert e.parent_command_line is None  # "-" được đổi thành None
+    assert e.parent_command_line is None  # "-" is mapped to None
     assert e.ts.isoformat() == "2026-11-23T08:45:25.924000+00:00"
 
 
@@ -60,7 +60,7 @@ def test_network_connect():
     assert e.initiated is True
     assert e.dst_hostname is None
     assert e.eid == f"{HOST}:174"
-    # Dùng UtcTime (09:35:04), không phải SystemTime (09:35:05)
+    # Uses UtcTime (09:35:04), not SystemTime (09:35:05)
     assert e.ts.second == 4
 
 

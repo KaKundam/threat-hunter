@@ -1,17 +1,18 @@
-"""Sinh luật Sigma từ kết quả thẩm định (Assessment) và văn bản trace.
+"""Generate single-event Sigma rules from an Assessment and the trace text.
 
-Thiết kế: LLM KHÔNG viết YAML. Nó trả về một "đặc tả phát hiện" có cấu trúc (trường nào, phép so
-sánh nào, giá trị nào); code dựng YAML Sigma từ đặc tả đó. Nhờ vậy cú pháp luôn đúng và việc
-kiểm tra tự động dễ hơn.
+Design: the LLM does NOT write YAML. It returns a structured "detection spec" (which field, which
+operator, which values); code builds the Sigma YAML from that spec, so the syntax is always
+correct and automated checks are easy.
 
-Các lớp kiểm tra trước khi một luật được chấp nhận:
-  1. lint_spec(): trường hợp lệ theo từng loại log, không ký tự điều khiển, regex biên dịch được,
-     không phải luật chỉ dựa vào tiến trình hệ thống hợp lệ, không khớp tập tin tự sinh của công cụ.
-  2. validate_yaml(): phân tích bằng pySigma (nếu đã cài; chưa cài thì báo "chưa kiểm tra").
-Luật bị từ chối được phản hồi lại cho LLM để sửa (tối đa 1 lần thử lại). CHƯA có backtest: luật
-mới chỉ được kiểm tra cú pháp, chưa biết nó bắt được gì trên log thật.
+Checks before a rule is accepted:
+  1. lint_spec(): fields valid for the log source, no control characters, regexes compile, the
+     rule does not rely only on a legitimate system binary, and it does not match tool-generated
+     files.
+  2. validate_yaml(): parsed by pySigma (reported as "not validated" if pySigma is missing).
+Rejected rules are fed back to the LLM for correction (at most one retry). Behavioural quality is
+measured separately by the backtest (src.eval.backtest).
 
-Chạy lại từ file đã lưu (không cần Neo4j, không gọi lại bước thẩm định):
+Re-run from saved files (no Neo4j, no new assessment):
     python -m src.agent.sigma_gen --trace-file data/out/X.trace.txt \\
         --assessment data/out/X.assessment.json --out data/out
 """
@@ -31,7 +32,7 @@ import yaml
 from src.agent.assess import Assessment, _norm, ground_check
 from src.hunt.knowledge import SYSTEM_BINARIES, binary_name, is_known_benign_artifact
 
-# Trường Sysmon hợp lệ cho từng loại log (theo tên trường mà Sigma dùng).
+# Valid Sysmon fields per log source category (Sigma field names).
 CATEGORY_FIELDS = {
     "process_creation": ("Image", "CommandLine", "ParentImage", "ParentCommandLine",
                          "CurrentDirectory", "Hashes", "User", "IntegrityLevel", "OriginalFileName"),
@@ -43,7 +44,7 @@ CATEGORY_FIELDS = {
 }
 ALL_FIELDS = sorted({f for fields in CATEGORY_FIELDS.values() for f in fields})
 
-# Phép so sánh của đặc tả -> bộ biến đổi (modifier) của Sigma.
+# Spec operator -> Sigma value modifier.
 OPS = {
     "equals": "",
     "contains": "contains",
@@ -120,13 +121,13 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class RuleResult:
     spec: dict
     yaml: str
-    validated: bool                      # pySigma đã phân tích thành công?
+    validated: bool                      # parsed successfully by pySigma?
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -141,16 +142,16 @@ class SigmaResult:
         return "\n---\n".join(r.yaml.rstrip() for r in self.rules) + "\n"
 
 
-# ------------------------------------------------------------ kiểm tra đặc tả
+# ------------------------------------------------------------ spec linting
 
 def _literal_core(value: str) -> str:
-    """Phần "nguyên văn" của một giá trị, để đối chiếu với trace."""
+    """The literal core of a value, for comparison with the trace."""
     value = re.sub(r"(?i)^(md5|sha1|sha256|imphash)=", "", value.strip())
     return value.strip("*?\\ ").lower()
 
 
 def _only_legit_binary(selection: List[dict]) -> bool:
-    """Mọi điều kiện đều chỉ nhắm vào tên một tiến trình hệ thống hợp lệ."""
+    """Every condition only targets the name of a legitimate system binary."""
     if not selection:
         return False
     for cond in selection:
@@ -163,11 +164,11 @@ def _only_legit_binary(selection: List[dict]) -> bool:
 
 
 def lint_spec(spec: dict, trace_norm: str, chain_step: bool = False) -> Tuple[List[str], List[str]]:
-    """Trả về (lỗi, cảnh báo). Có lỗi thì luật bị từ chối.
+    """Returns (errors, warnings). Any error rejects the rule.
 
-    chain_step=True: spec là MỘT BƯỚC của luật phối hợp. Từng bước được phép yếu (ví dụ chỉ nhắm vào
-    một tiến trình hệ thống, hoặc chỉ có 1 điều kiện) vì tính đặc trưng đến từ cả chuỗi; việc đó được
-    kiểm tra ở mức chuỗi trong src.agent.chain_gen.
+    chain_step=True: the spec is ONE STEP of a correlation rule. A single step may be weak (e.g. it
+    only targets a system binary, or has a single condition) because specificity comes from the
+    whole chain; that is checked at chain level in src.agent.chain_gen.
     """
     errors: List[str] = []
     warnings: List[str] = []
@@ -175,20 +176,20 @@ def lint_spec(spec: dict, trace_norm: str, chain_step: bool = False) -> Tuple[Li
     category = spec.get("logsource_category")
     allowed = CATEGORY_FIELDS.get(category)
     if allowed is None:
-        return [f"logsource_category không hợp lệ: {category!r}"], warnings
+        return [f"invalid logsource_category: {category!r}"], warnings
     for key in ("title", "description", "rationale"):
         if not isinstance(spec.get(key), str) or not spec[key].strip():
-            errors.append(f"thiếu {key}")
+            errors.append(f"missing {key}")
     if spec.get("level") not in LEVELS:
-        errors.append(f"level không hợp lệ: {spec.get('level')!r}")
+        errors.append(f"invalid level: {spec.get('level')!r}")
 
     selection = spec.get("selection")
     if not isinstance(selection, list) or not selection:
-        errors.append("selection rỗng")
+        errors.append("empty selection")
         selection = []
     filter_ = spec.get("filter") or []
     if not isinstance(filter_, list):
-        errors.append("filter phải là danh sách")
+        errors.append("filter must be a list")
         filter_ = []
 
     ungrounded: List[str] = []
@@ -196,47 +197,47 @@ def lint_spec(spec: dict, trace_norm: str, chain_step: bool = False) -> Tuple[Li
         seen = set()
         for cond in block:
             if not isinstance(cond, dict):
-                errors.append(f"{block_name}: điều kiện sai định dạng")
+                errors.append(f"{block_name}: malformed condition")
                 continue
             fld, op, values = cond.get("field"), cond.get("op"), cond.get("values")
             if fld not in allowed:
-                errors.append(f"{block_name}: trường {fld!r} không dùng được với {category}")
+                errors.append(f"{block_name}: field {fld!r} is not available for {category}")
             if op not in OPS:
-                errors.append(f"{block_name}: phép so sánh {op!r} không hợp lệ")
+                errors.append(f"{block_name}: invalid operator {op!r}")
             if (not isinstance(values, list) or not values
                     or not all(isinstance(v, str) and v.strip() for v in values)):
-                errors.append(f"{block_name}.{fld}: values phải là danh sách chuỗi không rỗng")
+                errors.append(f"{block_name}.{fld}: values must be a list of non-empty strings")
                 continue
             if (fld, op) in seen:
                 errors.append(
-                    f"{block_name}: trùng điều kiện {fld}/{op}. Mỗi cặp (trường, phép so sánh) chỉ được "
-                    "xuất hiện một lần. Nếu cần TẤT CẢ các chuỗi cùng có mặt (AND), dùng MỘT điều kiện với "
-                    "op contains_all và liệt kê các chuỗi trong values; nếu chỉ cần MỘT trong số chúng (OR), "
-                    "gộp vào values của một điều kiện contains")
+                    f"{block_name}: duplicate condition {fld}/{op}. Each (field, operator) pair may appear "
+                    "only once per block. If ALL strings must be present (AND), use ONE condition with "
+                    "op contains_all and list the strings in values; if ANY of them is enough (OR), "
+                    "merge them into the values of one contains condition")
             seen.add((fld, op))
 
             for v in values:
                 if _CONTROL.search(v):
-                    errors.append(f"{block_name}.{fld}: giá trị chứa ký tự điều khiển "
-                                  f"(dấu \\ có thể bị hỏng): {v!r}")
+                    errors.append(f"{block_name}.{fld}: value contains a control character "
+                                  f"(a backslash may have been mangled): {v!r}")
                     continue
                 if not v.strip("*? "):
-                    errors.append(f"{block_name}.{fld}: giá trị chỉ gồm ký tự đại diện")
+                    errors.append(f"{block_name}.{fld}: value consists only of wildcards")
                 if len(v) > 400:
-                    errors.append(f"{block_name}.{fld}: giá trị quá dài")
+                    errors.append(f"{block_name}.{fld}: value is too long")
                 if op == "regex":
                     try:
                         re.compile(v)
                     except re.error as exc:
-                        errors.append(f"{block_name}.{fld}: regex không hợp lệ ({exc})")
+                        errors.append(f"{block_name}.{fld}: invalid regex ({exc})")
                 if is_known_benign_artifact(v):
-                    errors.append(f"{block_name}.{fld}: giá trị khớp tập tin tự sinh của công cụ: {v[:60]}")
+                    errors.append(f"{block_name}.{fld}: value matches a tool-generated file: {v[:60]}")
                 if _GUID.search(v):
-                    warnings.append(f"{block_name}.{fld}: giá trị chứa GUID, có thể quá riêng cho một mẫu")
+                    warnings.append(f"{block_name}.{fld}: value contains a GUID and may be specific to one sample")
                 if fld == "DestinationIp":
                     try:
                         if ipaddress.ip_address(v.strip()).is_private:
-                            warnings.append(f"DestinationIp {v} là IP riêng: dễ quá khớp môi trường lab")
+                            warnings.append(f"DestinationIp {v} is a private IP: likely overfitted to the lab environment")
                     except ValueError:
                         pass
                 core = _literal_core(v)
@@ -244,20 +245,20 @@ def lint_spec(spec: dict, trace_norm: str, chain_step: bool = False) -> Tuple[Li
                     ungrounded.append(v)
 
     if not chain_step and _only_legit_binary(selection) and not filter_:
-        errors.append("luật chỉ dựa vào tiến trình hệ thống hợp lệ, không có điều kiện phân biệt: "
-                      "sẽ báo cả hoạt động bình thường")
+        errors.append("the rule relies only on a legitimate system binary with no distinguishing "
+                      "condition: it would alert on normal activity")
     if not chain_step and len(selection) == 1 and not filter_:
-        warnings.append("luật chỉ có 1 điều kiện và không có filter: dễ dương tính giả")
+        warnings.append("single condition and no filter: prone to false positives")
     if ungrounded:
         shown = ", ".join(v[:50] for v in ungrounded[:4])
-        warnings.append(f"giá trị không có nguyên văn trong trace (suy diễn, cần backtest): {shown}")
+        warnings.append(f"values not found verbatim in the trace (inferred, needs backtesting): {shown}")
     return errors, warnings
 
 
-# ------------------------------------------------------------ dựng YAML
+# ------------------------------------------------------------ YAML construction
 
 class _NoAliasDumper(yaml.SafeDumper):
-    def ignore_aliases(self, data):  # không dùng &anchor / *alias
+    def ignore_aliases(self, data):  # no &anchor / *alias
         return True
 
 
@@ -279,7 +280,7 @@ def build_rule(spec: dict, assessment: Assessment, trace_norm: str,
 
     level = spec["level"]
     if assessment.verdict == "suspicious" and LEVELS.index(level) > LEVELS.index("medium"):
-        warnings.append(f"kết luận chỉ là 'suspicious' nên hạ level từ {level} xuống medium")
+        warnings.append(f"verdict is only 'suspicious': level lowered from {level} to medium")
         level = "medium"
 
     known = {t.id.upper() for t in assessment.techniques}
@@ -288,7 +289,7 @@ def build_rule(spec: dict, assessment: Assessment, trace_norm: str,
         if isinstance(tid, str) and tid.strip().upper() in known:
             tags.append("attack." + tid.strip().lower())
         else:
-            warnings.append(f"bỏ mã ATT&CK không có trong kết quả thẩm định: {tid}")
+            warnings.append(f"dropped ATT&CK ID absent from the assessment: {tid}")
 
     detection: Dict[str, Any] = {"selection": _block(spec["selection"])}
     condition = "selection"
@@ -316,18 +317,18 @@ def build_rule(spec: dict, assessment: Assessment, trace_norm: str,
     text = yaml.dump(rule, Dumper=_NoAliasDumper, sort_keys=False, allow_unicode=True,
                      default_flow_style=False, width=1000)
     validated, problems = validate_yaml(text)
-    if validated is False and not problems:  # pySigma chưa cài
-        warnings.append("pySigma chưa được cài (pip install pysigma): luật CHƯA được kiểm tra cú pháp")
+    if validated is False and not problems:  # pySigma not installed
+        warnings.append("pySigma is not installed (pip install pysigma): the rule was NOT syntax-checked")
     return RuleResult(spec=spec, yaml=text, validated=bool(validated), errors=problems,
                       warnings=warnings)
 
 
 def validate_yaml(text: str) -> Tuple[bool, List[str]]:
-    """Phân tích bằng pySigma. Trả về (đã_kiểm_tra_thành_công, danh_sách_lỗi).
+    """Parse with pySigma. Returns (validated, errors).
 
-    (False, [])      : pySigma chưa cài, không kiểm tra được.
-    (False, [lỗi...]): pySigma phát hiện lỗi.
-    (True, [])       : hợp lệ.
+    (False, [])        : pySigma is not installed, nothing checked.
+    (False, [errors]) : pySigma found problems.
+    (True, [])         : valid.
     """
     try:
         from sigma.rule import SigmaRule
@@ -336,14 +337,14 @@ def validate_yaml(text: str) -> Tuple[bool, List[str]]:
     try:
         rule = SigmaRule.from_yaml(text)
         problems = [str(e) for e in getattr(rule, "errors", []) or []]
-        # Ép phân tích biểu thức condition nếu phiên bản pySigma có hỗ trợ.
+        # Force parsing of the condition expression when the pySigma version supports it.
         getattr(rule.detection, "parsed_condition", None)
-    except Exception as exc:  # noqa: BLE001 - mọi SigmaError đều là lỗi hợp lệ của luật
+    except Exception as exc:  # noqa: BLE001 - any SigmaError is a genuine rule error
         return False, [f"{type(exc).__name__}: {exc}"]
     return (not problems), problems
 
 
-# ------------------------------------------------------------ gọi LLM
+# ------------------------------------------------------------ LLM call
 
 def _usable_iocs(a: Assessment) -> List[dict]:
     return [{"type": i.type, "value": i.value, "process": i.process}
@@ -363,21 +364,21 @@ def _user_message(a: Assessment, trace_text: str) -> str:
 
 def parse_specs(data: Any) -> List[dict]:
     if not isinstance(data, dict) or not isinstance(data.get("rules"), list) or not data["rules"]:
-        raise ValueError("thiếu danh sách rules")
+        raise ValueError("missing rules list")
     specs = data["rules"][:MAX_RULES]
     if not all(isinstance(s, dict) for s in specs):
-        raise ValueError("mỗi rule phải là một đối tượng")
+        raise ValueError("each rule must be an object")
     return specs
 
 
 def generate_rules(assessment: Assessment, trace_text: str, llm, retries: int = 1,
                    today: Optional[date] = None) -> SigmaResult:
-    """Sinh luật Sigma. Không gọi LLM nếu kết luận không phải malicious/suspicious."""
+    """Generate Sigma rules. The LLM is not called unless the verdict is malicious/suspicious."""
     if assessment.verdict not in ("malicious", "suspicious"):
         return SigmaResult(rules=[], skipped_reason=(
-            f"kết luận là {assessment.verdict}: không sinh luật"))
+            f"verdict is {assessment.verdict}: no rules generated"))
 
-    ground_check(assessment, trace_text)  # bảo đảm cờ grounded/specific đã được tính
+    ground_check(assessment, trace_text)  # make sure grounded/specific flags are computed
     trace_norm = _norm(trace_text)
     user = _user_message(assessment, trace_text)
 
@@ -411,35 +412,35 @@ def generate_rules(assessment: Assessment, trace_text: str, llm, retries: int = 
         feedback = ("\n\nThese rules were rejected:\n- " + "\n- ".join(problems)
                     + "\nCall the tool again with corrected rules.")
 
-    reason = None if best else "không sinh được luật hợp lệ"
+    reason = None if best else "no valid rule could be generated"
     return SigmaResult(rules=best, skipped_reason=reason, errors=problems)
 
 
 def format_sigma_report(result: SigmaResult) -> str:
     if not result.rules:
-        lines = [f"LUẬT SIGMA: {result.skipped_reason or 'không có luật'}"]
+        lines = [f"SIGMA RULES: {result.skipped_reason or 'none'}"]
         lines += [f"  ! {e}" for e in result.errors]
         return "\n".join(lines)
-    lines = [f"LUẬT SIGMA: {len(result.rules)} luật"]
+    lines = [f"SIGMA RULES: {len(result.rules)} rule(s)"]
     for number, rule in enumerate(result.rules, 1):
-        status = "pySigma: HỢP LỆ" if rule.validated else "pySigma: CHƯA KIỂM TRA"
-        lines += ["", f"--- Luật {number} ({status}) ---", rule.yaml.rstrip()]
+        status = "pySigma: VALID" if rule.validated else "pySigma: NOT VALIDATED"
+        lines += ["", f"--- Rule {number} ({status}) ---", rule.yaml.rstrip()]
         lines += [f"  ! {w}" for w in rule.warnings]
     if result.errors:
-        lines += ["", "Các luật bị từ chối:"] + [f"  ! {e}" for e in result.errors]
-    lines += ["", "Lưu ý: luật mới được kiểm tra cú pháp, CHƯA backtest trên log thật."]
+        lines += ["", "Rejected rules:"] + [f"  ! {e}" for e in result.errors]
+    lines += ["", "Note: rules are syntax-checked only; run src.eval.backtest to measure TP/FP."]
     return "\n".join(lines)
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def main() -> None:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Sinh luật Sigma từ trace và kết quả thẩm định đã lưu")
+    ap = argparse.ArgumentParser(description="Generate Sigma rules from a saved trace and assessment")
     ap.add_argument("--trace-file", required=True)
-    ap.add_argument("--assessment", required=True, help="file .assessment.json")
-    ap.add_argument("--out", default=None, help="thư mục lưu file .sigma.yml")
+    ap.add_argument("--assessment", required=True, help=".assessment.json file")
+    ap.add_argument("--out", default=None, help="output directory for the .sigma.yml file")
     ap.add_argument("--model", default=None)
     ap.add_argument("--timeout", type=int, default=None)
     args = ap.parse_args()
@@ -462,9 +463,9 @@ def main() -> None:
         path = os.path.join(args.out, f"{stem}.sigma.yml")
         with open(path, "w", encoding="utf-8") as f:
             f.write(result.yaml_text())
-        print(f"Đã lưu luật: {path}", file=sys.stderr)
-    print(f"[model={llm.model} | token vào={llm.usage['input_tokens']} "
-          f"ra={llm.usage['output_tokens']}]", file=sys.stderr)
+        print(f"Rules saved: {path}", file=sys.stderr)
+    print(f"[model={llm.model} | tokens in={llm.usage['input_tokens']} "
+          f"out={llm.usage['output_tokens']}]", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -31,9 +31,9 @@ def events():
         NetworkConnect(**base(record_id=3, ts=ts(6), dst_ip="1.2.3.4", dst_port=443, protocol="tcp", initiated=True)),
         RegistryEvent(**base(record_id=4, ts=ts(7), event_id=13, event_type="SetValue",
                              target_object=r"HKU\x\Run\Upd", details="updater.exe")),
-        # sự kiện của tiến trình khác: không được lọt vào log phẳng
+        # event of another process: must not leak into the flat log
         FileCreate(**base(record_id=5, ts=ts(8), process_guid="{child}", image=r"C:\Windows\cmd.exe", target_filename=r"C:\x\a.txt")),
-        # ngoài cửa sổ 30 phút
+        # outside the 30-minute window
         NetworkConnect(**base(record_id=6, ts=T0.replace(hour=12), dst_ip="9.9.9.9", dst_port=80, protocol="tcp")),
     ]
 
@@ -44,10 +44,10 @@ def test_flat_trace_has_only_seed_events_and_no_graph_context():
     targets = [a.target for a in trace.actions]
     assert "C:\\x\\a.txt" not in targets and "9.9.9.9" not in targets
     net = [a for a in trace.actions if a.relation == "CONNECTS_TO"]
-    assert len(net) == 1 and net[0].count == 2                     # gộp lặp giống bản đồ thị
+    assert len(net) == 1 and net[0].count == 2                     # repetitions merged as in the graph variant
     text = trace.to_prompt_text()
     assert "[SEED, depth +0]" in text and "[ancestor" not in text and "[descendant" not in text
-    assert "ParentImage=C:\\Windows\\explorer.exe" in text         # trường Parent* của chính sự kiện 1
+    assert "ParentImage=C:\\Windows\\explorer.exe" in text         # Parent* fields of the Event ID 1 itself
     assert "renamed_copy" not in text
 
 
@@ -64,7 +64,7 @@ def test_flat_trace_unknown_seed_raises():
         build_flat_trace(events(), "H|{nope}")
     except KeyError:
         return
-    raise AssertionError("phải báo lỗi")
+    raise AssertionError("an error was expected")
 
 
 class Fake:
@@ -83,7 +83,7 @@ def test_flat_tracer_plugs_into_hunt_pipeline():
     llm = Fake()
     s = SeedCandidate(key=SEED_KEY, name="updater.exe", score=9)
     res = hunt(FlatTracer(events()), llm, [s], with_chains=False)
-    assert res[0].trace_text and "updater.exe" in res[0].trace_text      # trace dựng được, lỗi chỉ ở LLM giả
+    assert res[0].trace_text and "updater.exe" in res[0].trace_text      # the trace is built; only the fake LLM fails
     assert llm.prompts and "UNTRUSTED LOG DATA" in llm.prompts[0]
 
 
@@ -97,8 +97,8 @@ def test_scoring_and_report_compare_graph_with_flat():
     agg = aggregate([score])
     assert (agg["flat_judged"], agg["flat_verdict_ok"], agg["flat_graph_verdict_ok_same_set"]) == (1, 0, 1)
     text = render_markdown([score], agg, {"started": "t", "model": "m", "min_score": 4, "benign_logs": 0})
-    assert "## Đồ thị so với log phẳng" in text
-    assert "| Kết luận đúng (seed tấn công) | 1/1 | 0/1 |" in text
+    assert "## Graph vs flat log" in text
+    assert "| Correct verdict (attack seed) | 1/1 | 0/1 |" in text
 
 
 def test_without_flat_no_section():
@@ -107,4 +107,4 @@ def test_without_flat_no_section():
                            {s.key: {ATTACK.lower()}}, [result(1, s, "malicious", ["T1036.003"])], EVENTS, {}, set())
     agg = aggregate([score])
     assert agg["flat_ran"] == 0
-    assert "Đồ thị so với log phẳng" not in render_markdown([score], agg, {"started": "t", "model": "m", "min_score": 4})
+    assert "Graph vs flat log" not in render_markdown([score], agg, {"started": "t", "model": "m", "min_score": 4})

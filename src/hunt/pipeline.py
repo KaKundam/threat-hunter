@@ -1,8 +1,9 @@
-"""Bộ điều phối: với mỗi seed -> truy vết -> AI thẩm định -> (nếu độc hại) sinh luật Sigma đơn và luật phối hợp -> lưu.
+"""Orchestrator: for each seed -> trace -> AI assessment -> (if malicious/suspicious) single-event
+Sigma rules and correlation rules -> save.
 
-Lỗi ở một seed (mạng, API, trace) được ghi lại chứ không làm dừng cả lần chạy.
-Tên file lưu theo quy ước s01_<tên>.trace.txt / .assessment.json / .sigma.yml, đúng quy ước mà
-src.eval.refine và src.eval.backtest đọc.
+A failure on one seed (network, API, trace) is recorded and never aborts the whole run.
+Output files follow the s01_<name>.trace.txt / .assessment.json / .sigma.yml / .chain.yml
+convention read by src.eval.refine and src.eval.backtest.
 """
 import json
 import os
@@ -55,7 +56,7 @@ def _save(result: HuntResult, llm, out_dir: str) -> None:
             f.write(result.chains.yaml_text())
 
 
-def hunt(tracer, llm, seeds: List[SeedCandidate], *, language: str = "Vietnamese", up: int = 5,
+def hunt(tracer, llm, seeds: List[SeedCandidate], *, language: str = "English", up: int = 5,
          down: int = 3, window: int = 30, with_sigma: bool = True, with_chains: bool = True,
          out_dir: Optional[str] = None,
          progress: Optional[Callable[[int, int, SeedCandidate], None]] = None) -> List[HuntResult]:
@@ -74,10 +75,10 @@ def hunt(tracer, llm, seeds: List[SeedCandidate], *, language: str = "Vietnamese
             if with_chains and result.assessment.verdict in ("malicious", "suspicious"):
                 try:
                     result.chains = generate_chains(result.assessment, result.trace_text, llm)
-                except Exception as exc:  # noqa: BLE001 - lỗi sinh luật phối hợp không được làm mất kết quả thẩm định
-                    result.chains = ChainResult(rules=[], skipped_reason=f"lỗi khi sinh luật phối hợp: "
+                except Exception as exc:  # noqa: BLE001 - a correlation failure must not lose the assessment
+                    result.chains = ChainResult(rules=[], skipped_reason=f"correlation rule generation failed: "
                                                                           f"{type(exc).__name__}: {exc}")
-        except Exception as exc:  # noqa: BLE001 - một seed lỗi không được làm hỏng cả lần chạy
+        except Exception as exc:  # noqa: BLE001 - one failing seed must not break the run
             result.error = f"{type(exc).__name__}: {exc}"
         result.tokens_in = llm.usage["input_tokens"] - before["input_tokens"]
         result.tokens_out = llm.usage["output_tokens"] - before["output_tokens"]

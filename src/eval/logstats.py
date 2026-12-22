@@ -1,11 +1,11 @@
-r"""Thống kê tốc độ sinh log để quy đổi "số sự kiện" sang "thời gian dùng máy".
+r"""Log volume statistics, to convert "number of events" into "machine usage time".
 
     python -m src.eval.logstats --log data/raw/sysmon_test.jsonl
 
-Khoảng thời gian giữa sự kiện đầu và cuối (đồng hồ treo tường) thường dài hơn thời gian máy thực sự
-được dùng, vì máy ảo có thể tắt hoặc để yên. Nên báo cáo cả hai cách:
-  - theo giờ đồng hồ      : tổng sự kiện / (cuối - đầu)
-  - theo giờ CÓ HOẠT ĐỘNG : tổng sự kiện / số giờ có ít nhất một sự kiện (sát với "giờ dùng máy" hơn)
+The wall-clock span between the first and last event is usually longer than the time the machine
+was actually used (a VM may be suspended or idle). Both rates are reported:
+  - per wall-clock hour : total events / (last - first)
+  - per ACTIVE hour     : total events / number of hours with at least one event (closer to usage)
 """
 import argparse
 import statistics
@@ -49,11 +49,11 @@ def summarize(events: List[LogEvent]) -> Dict[str, Any]:
 
 
 def estimate_table(rate_per_hour: float, hours_per_day: int = 8, days_per_week: int = 5) -> Dict[str, int]:
-    """Số sự kiện dự kiến theo thời gian dùng máy, nếu giữ nguyên tốc độ `rate_per_hour`."""
+    """Expected number of events per usage period at a constant `rate_per_hour`."""
     day = rate_per_hour * hours_per_day
-    return {"1 giờ": round(rate_per_hour), f"1 ngày ({hours_per_day} giờ)": round(day),
-            f"1 tuần ({days_per_week} ngày)": round(day * days_per_week),
-            "1 tháng (22 ngày)": round(day * 22)}
+    return {"1 hour": round(rate_per_hour), f"1 day ({hours_per_day} h)": round(day),
+            f"1 week ({days_per_week} days)": round(day * days_per_week),
+            "1 month (22 days)": round(day * 22)}
 
 
 def hours_to_reach(target_events: int, rate_per_hour: float) -> float:
@@ -61,26 +61,26 @@ def hours_to_reach(target_events: int, rate_per_hour: float) -> float:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Thống kê tốc độ sinh log Sysmon")
+    ap = argparse.ArgumentParser(description="Sysmon log volume statistics")
     ap.add_argument("--log", required=True)
     args = ap.parse_args()
 
     events = load_events(args.log)
     s = summarize(events)
-    print(f"Tổng số sự kiện        : {s['total']}")
+    print(f"Total events           : {s['total']}")
     if not s["first"]:
-        print("Không đọc được thời gian của sự kiện nào.")
+        print("No event timestamp could be parsed.")
         return
-    print(f"Từ {s['first']} đến {s['last']} (UTC): {s['span_hours']:.1f} giờ đồng hồ, "
-          f"{s['active_hours']} giờ có hoạt động")
+    print(f"From {s['first']} to {s['last']} (UTC): {s['span_hours']:.1f} wall-clock hours, "
+          f"{s['active_hours']} active hours")
     wall = s["per_wallclock_hour"]
-    print(f"Tốc độ theo giờ đồng hồ : {'n/a' if wall is None else f'{wall:.0f}'} sự kiện/giờ")
-    print(f"Tốc độ theo giờ hoạt động: {s['per_active_hour']:.0f} sự kiện/giờ "
-          f"(trung vị {s['median_per_active_hour']:.0f}, giờ bận nhất {s['busiest_hour']})")
-    print("Theo Event ID           : " + ", ".join(f"{k}:{v}" for k, v in sorted(s["by_event_id"].items())))
-    print("\nQuy đổi theo tốc độ theo giờ hoạt động:")
+    print(f"Rate per wall-clock hour: {'n/a' if wall is None else f'{wall:.0f}'} events/h")
+    print(f"Rate per active hour    : {s['per_active_hour']:.0f} events/h "
+          f"(median {s['median_per_active_hour']:.0f}, busiest hour {s['busiest_hour']})")
+    print("By Event ID             : " + ", ".join(f"{k}:{v}" for k, v in sorted(s["by_event_id"].items())))
+    print("\nProjection at the active-hour rate:")
     for label, count in estimate_table(s["per_active_hour"]).items():
-        print(f"  {label:<20} ~ {count} sự kiện")
+        print(f"  {label:<20} ~ {count} events")
 
 
 if __name__ == "__main__":

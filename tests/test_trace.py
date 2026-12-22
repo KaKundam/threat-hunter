@@ -54,13 +54,13 @@ def test_prompt_text_structure_and_injection_safety():
 
     assert lines[0].startswith("=== UNTRUSTED LOG DATA (begin)")
     assert lines[-1].startswith("=== UNTRUSTED LOG DATA (end)")
-    # tổ tiên đứng trước seed; seed có nhãn P2 và cha là P1
+    # ancestor before the seed; the seed is P2 and its parent is P1
     assert "P1 [ancestor, depth -1]" in text
     assert "P2 [SEED, depth +0] parent=P1" in text
-    # nội dung độc trong dòng lệnh không được tách thành dòng riêng
+    # malicious content in a command line must not become a separate line
     assert not any(line.startswith("IGNORE ALL PREVIOUS") for line in lines)
     assert "```" not in text
-    # dòng thời gian
+    # timeline
     assert "P2  CONNECTS_TO  192.168.150.1  port=8000 proto=tcp initiated=True" in text
     assert "MODIFIES_REGISTRY" in text and "[SetValue] value=notepad.exe" in text
 
@@ -91,7 +91,7 @@ def test_compute_facts_finds_renamed_copy_and_risky_locations_only():
     assert f"[renamed_copy] P2 updater.exe has the same sha256 as P1 powershell.exe (sha256={sha})" in text
     assert "[user_writable_location] P2 updater.exe runs from the Temp folder." in text
     assert "[system_name_wrong_path] P4 svchost.exe" in text
-    assert "onedrive" not in text.lower()          # phần mềm hợp lệ trong AppData không bị gắn cờ
+    assert "onedrive" not in text.lower()          # legitimate software in AppData is not flagged
     assert facts[0].startswith("F1 ")
 
 

@@ -1,12 +1,13 @@
-r"""Lệnh MỘT BƯỚC: từ log Sysmon đến báo cáo thẩm định.
+r"""ONE command from a Sysmon log to a hunting report.
 
     python -m src.hunt.auto --log data\raw\x.evtx
-    python -m src.hunt.auto --log data\raw\x.jsonl --dry-run      # chỉ liệt kê seed, chưa gọi AI
+    python -m src.hunt.auto --log data\raw\x.jsonl --dry-run      # list seeds only, no AI calls
 
-Các bước: (1) nạp log vào Neo4j -> (2) tự tìm seed đáng ngờ -> (3) AI thẩm định từng seed và sinh
-luật Sigma (đơn và phối hợp) nếu độc hại -> (4) ghi báo cáo vào data/runs/<thời gian>/report.md.
+Steps: (1) load the log into Neo4j -> (2) find suspicious seeds automatically -> (3) the AI assesses
+each seed and generates Sigma rules (single-event and correlation) when malicious/suspicious ->
+(4) write the report to data/runs/<timestamp>/report.md.
 
-Cần có sẵn: Neo4j đang chạy (docker compose up -d) và file .env (NEO4J_*, GEMINI_API_KEY).
+Prerequisites: Neo4j running (docker compose up -d) and a .env file (NEO4J_*, GEMINI_API_KEY).
 """
 import argparse
 import json
@@ -28,15 +29,15 @@ def missing_env(names, env: Optional[Dict[str, str]] = None) -> List[str]:
 
 def summary_line(r: HuntResult) -> str:
     if r.error:
-        return f"#{r.rank} {r.seed.name}  LỖI: {r.error[:90]}"
+        return f"#{r.rank} {r.seed.name}  ERROR: {r.error[:90]}"
     a = r.assessment
     techniques = ", ".join(t.id for t in a.techniques) or "-"
     head = f"#{r.rank} {r.seed.name}  {a.verdict.upper()} ({a.confidence})  {techniques}"
     chains = len(r.chains.rules) if r.chains else 0
     if r.sigma is not None and not r.sigma.rules and not chains:
-        return head + "  -> KHÔNG sinh được luật (xem lý do trong report.md)"
+        return head + "  -> NO rule generated (see report.md for the reasons)"
     rules = len(r.sigma.rules) if r.sigma else 0
-    return f"{head}  -> {rules} luật đơn, {chains} luật phối hợp"
+    return f"{head}  -> {rules} single-event rule(s), {chains} correlation rule(s)"
 
 
 def result_to_dict(r: HuntResult) -> dict:
@@ -59,37 +60,37 @@ def result_to_dict(r: HuntResult) -> dict:
 
 
 def _neo4j_hint(exc: Exception) -> str:
-    return (f"Không kết nối được Neo4j hoặc nạp dữ liệu thất bại: {type(exc).__name__}: {exc}\n"
-            "Kiểm tra: (1) Docker Desktop đang chạy; (2) `docker compose ps` thấy neo4j ở trạng thái running; "
-            "(3) NEO4J_PASSWORD trong .env khớp mật khẩu của Neo4j.")
+    return (f"Cannot connect to Neo4j or loading failed: {type(exc).__name__}: {exc}\n"
+            "Check: (1) Docker Desktop is running; (2) `docker compose ps` shows neo4j as running; "
+            "(3) NEO4J_PASSWORD in .env matches the Neo4j password.")
 
 
 def main() -> int:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Từ log Sysmon đến báo cáo thẩm định, một lệnh")
-    ap.add_argument("--log", required=True, help="file .evtx hoặc .jsonl của Sysmon")
-    ap.add_argument("--dry-run", action="store_true", help="chỉ nạp log và liệt kê seed, KHÔNG gọi AI")
-    ap.add_argument("--skip-ingest", action="store_true", help="dùng đồ thị đã nạp sẵn, bỏ bước 1")
-    ap.add_argument("--wipe", action="store_true", help="XÓA toàn bộ đồ thị cũ trước khi nạp")
-    ap.add_argument("--keep-noise", action="store_true", help="không lọc nhiễu Registry đã biết")
-    ap.add_argument("--min-score", type=int, default=4, help="điểm tối thiểu của seed (mặc định 4)")
-    ap.add_argument("--max-seeds", type=int, default=10, help="số seed tối đa được thẩm định (mặc định 10)")
-    ap.add_argument("--no-sigma", action="store_true", help="không sinh luật Sigma đơn")
-    ap.add_argument("--no-chains", action="store_true", help="không sinh luật phối hợp")
-    ap.add_argument("--lang", default="Vietnamese")
-    ap.add_argument("--out", default="data/runs", help="thư mục gốc lưu kết quả mỗi lần chạy")
+    ap = argparse.ArgumentParser(description="From a Sysmon log to a hunting report in one command")
+    ap.add_argument("--log", required=True, help="Sysmon .evtx or .jsonl file")
+    ap.add_argument("--dry-run", action="store_true", help="load the log and list seeds only, NO AI calls")
+    ap.add_argument("--skip-ingest", action="store_true", help="use the already loaded graph, skip step 1")
+    ap.add_argument("--wipe", action="store_true", help="DELETE the whole existing graph before loading")
+    ap.add_argument("--keep-noise", action="store_true", help="do not drop known registry noise")
+    ap.add_argument("--min-score", type=int, default=4, help="minimum seed score (default 4)")
+    ap.add_argument("--max-seeds", type=int, default=10, help="maximum number of seeds to assess (default 10)")
+    ap.add_argument("--no-sigma", action="store_true", help="do not generate single-event Sigma rules")
+    ap.add_argument("--no-chains", action="store_true", help="do not generate correlation rules")
+    ap.add_argument("--lang", default="English", help="language of the AI narrative fields")
+    ap.add_argument("--out", default="data/runs", help="root directory for run outputs")
     ap.add_argument("--model", default=None)
     ap.add_argument("--timeout", type=int, default=None)
     args = ap.parse_args()
 
     load_dotenv()
     if not args.skip_ingest and not os.path.exists(args.log):
-        print(f"Không thấy file log: {args.log}")
+        print(f"Log file not found: {args.log}")
         return 2
     missing = missing_env(list(NEO4J_ENV) + ([] if args.dry_run else list(GEMINI_ENV)))
     if missing:
-        print("Thiếu cấu hình trong file .env: " + ", ".join(missing))
+        print("Missing settings in .env: " + ", ".join(missing))
         return 2
 
     from src.graph.ingest import ingest_log
@@ -99,29 +100,29 @@ def main() -> int:
 
     uri, user, password = (os.environ[k] for k in NEO4J_ENV)
 
-    # ---- 1. nạp log
+    # ---- 1. ingest
     events_loaded: Optional[int] = None
     if args.skip_ingest:
-        print("[1/4] Bỏ qua bước nạp log (dùng đồ thị có sẵn).")
+        print("[1/4] Ingestion skipped (using the existing graph).")
     else:
-        print("[1/4] Nạp log vào đồ thị Neo4j...")
+        print("[1/4] Loading the log into the Neo4j graph...")
         loader = GraphLoader(uri, user, password)
         try:
             ingest = ingest_log(args.log, loader, drop_noise=not args.keep_noise, wipe=args.wipe)
         except (RuntimeError, ValueError, FileNotFoundError) as exc:
-            print(f"Lỗi: {exc}")
+            print(f"Error: {exc}")
             return 2
-        except Exception as exc:  # noqa: BLE001 - lỗi kết nối/xác thực của Neo4j
+        except Exception as exc:  # noqa: BLE001 - Neo4j connection/authentication error
             print(_neo4j_hint(exc))
             return 2
         finally:
             loader.close()
         events_loaded = ingest.loaded
-        print(f"      {ingest.read} dòng đọc, {ingest.loaded} sự kiện đã nạp, {ingest.dropped_noise} bị lọc nhiễu, "
-              f"{ingest.errors} lỗi phân tích ({ingest.seconds:.1f}s)")
+        print(f"      {ingest.read} lines read, {ingest.loaded} events loaded, {ingest.dropped_noise} dropped as noise, "
+              f"{ingest.errors} parse errors ({ingest.seconds:.1f}s)")
 
-    # ---- 2. tìm seed
-    print("[2/4] Tự tìm seed đáng ngờ trên đồ thị...")
+    # ---- 2. seeds
+    print("[2/4] Searching the graph for suspicious seeds...")
     tracer = Tracer(uri, user, password)
     try:
         try:
@@ -131,30 +132,30 @@ def main() -> int:
             return 2
 
         if not seeds:
-            print(f"      Không có seed nào đạt {args.min_score} điểm: không có gì để thẩm định.")
+            print(f"      No seed reached {args.min_score} points: nothing to assess.")
             return 0
-        print(f"      Tìm thấy {len(seeds)} chuỗi đáng ngờ:")
+        print(f"      Found {len(seeds)} suspicious chain(s):")
         for rank, seed in enumerate(seeds, 1):
             kinds = ", ".join(sorted(seed.kinds))
-            print(f"      #{rank}  điểm {seed.score:>2}  {seed.name}  [{kinds}]")
+            print(f"      #{rank}  score {seed.score:>2}  {seed.name}  [{kinds}]")
 
         if args.dry_run:
             per_seed = 1 + (0 if args.no_sigma else 1) + (0 if args.no_chains else 1)
             calls = len(seeds) * per_seed
             extra = (0 if args.no_sigma else 1) + (0 if args.no_chains else 1)
-            print(f"\n[dry-run] Chạy thật sẽ gọi AI tối đa {calls} lần ({len(seeds)} lần thẩm định"
-                  f"{'' if not extra else f', cộng {extra} lần sinh luật cho mỗi seed bị kết luận độc hại/đáng ngờ'}).")
-            print("          Ước lượng từ các lần chạy thực tế: 1.600-7.500 token vào mỗi lần thẩm định.")
+            print(f"\n[dry-run] A real run would call the AI at most {calls} times ({len(seeds)} assessment(s)"
+                  f"{'' if not extra else f', plus {extra} rule-generation call(s) per malicious/suspicious seed'}).")
+            print("          Observed in practice: 1,600-7,500 input tokens per assessment.")
             return 0
 
-        # ---- 3. thẩm định
+        # ---- 3. assessment
         from src.agent.llm import LLMClient
         from src.hunt.pipeline import hunt
         from src.hunt.report import render_report
 
         run_dir = os.path.join(args.out, datetime.now().strftime("%Y%m%d_%H%M%S"))
         llm = LLMClient(model=args.model, timeout_seconds=args.timeout)
-        print(f"[3/4] AI thẩm định ({llm.model}), kết quả lưu ở {run_dir}")
+        print(f"[3/4] AI assessment ({llm.model}), outputs in {run_dir}")
         results = hunt(
             tracer, llm, seeds, language=args.lang, with_sigma=not args.no_sigma, with_chains=not args.no_chains,
             out_dir=run_dir,
@@ -162,7 +163,7 @@ def main() -> int:
     finally:
         tracer.close()
 
-    # ---- 4. báo cáo
+    # ---- 4. report
     meta = {"log": args.log, "started": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "model": llm.model,
             "events": events_loaded, "tokens_in": llm.usage["input_tokens"],
             "tokens_out": llm.usage["output_tokens"]}
@@ -173,11 +174,11 @@ def main() -> int:
         json.dump({"meta": meta, "results": [result_to_dict(r) for r in results]}, f,
                   ensure_ascii=False, indent=2)
 
-    print("[4/4] Xong.\n")
+    print("[4/4] Done.\n")
     for result in sorted(results, key=lambda r: r.rank):
         print("  " + summary_line(result))
-    print(f"\nBáo cáo: {report_path}")
-    print(f"Token: {meta['tokens_in']} vào / {meta['tokens_out']} ra")
+    print(f"\nReport: {report_path}")
+    print(f"Tokens: {meta['tokens_in']} in / {meta['tokens_out']} out")
     return 0
 
 

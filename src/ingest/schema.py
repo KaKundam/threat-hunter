@@ -1,7 +1,7 @@
-"""Mô hình dữ liệu chuẩn hóa cho các sự kiện Sysmon được hỗ trợ.
+"""Normalized data model for the supported Sysmon events.
 
-Sự kiện thô (JSON xuất từ evtx) -> các model này -> nút/cạnh trong Neo4j.
-Mọi khóa định danh đều có tiền tố tên máy (host) để không nhầm lẫn giữa các máy.
+Raw event (JSON exported from evtx) -> these models -> nodes/edges in Neo4j.
+Every identity key is prefixed with the host name so that hosts never collide.
 """
 import ntpath
 from datetime import datetime
@@ -11,13 +11,13 @@ from pydantic import BaseModel, ConfigDict
 
 
 class BaseEvent(BaseModel):
-    """Các trường chung: tiến trình nào thực hiện hành vi, trên máy nào, lúc nào."""
+    """Common fields: which process acted, on which host, and when."""
 
     model_config = ConfigDict(extra="ignore")
 
     host: str
     record_id: int
-    ts: datetime  # UtcTime trong EventData: thời điểm hành vi xảy ra (UTC)
+    ts: datetime  # UtcTime from EventData: when the action happened (UTC)
     process_guid: str
     process_id: int
     image: str
@@ -25,7 +25,7 @@ class BaseEvent(BaseModel):
 
     @property
     def eid(self) -> str:
-        """Định danh duy nhất của sự kiện; nạp lại cùng file không tạo cạnh trùng."""
+        """Unique event id; re-loading the same file never creates duplicate edges."""
         return f"{self.host}:{self.record_id}"
 
     @property
@@ -81,7 +81,7 @@ class FileCreate(BaseEvent):  # Event ID 11
         return ntpath.basename(self.target_filename).lower()
 
 
-class RegistryEvent(BaseEvent):  # Event ID 12 (tạo/xóa), 13 (ghi giá trị), 14 (đổi tên)
+class RegistryEvent(BaseEvent):  # Event ID 12 (create/delete), 13 (set value), 14 (rename)
     event_id: Literal[12, 13, 14]
     event_type: Optional[str] = None
     target_object: str

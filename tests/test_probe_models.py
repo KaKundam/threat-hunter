@@ -15,8 +15,8 @@ def test_select_models_keeps_only_text_generation_gemini():
         M("models/gemini-omni-flash-preview", ["generateContent"]),
         M("models/gemini-embedding-001", ["embedContent"]),
         M("models/gemma-4-31b-it", ["generateContent"]),
-        M("models/gemini-3.1-flash-lite", None),          # không biết hành động: vẫn thử
-        M("models/gemini-old", ["countTokens"]),          # không hỗ trợ generateContent
+        M("models/gemini-3.1-flash-lite", None),          # unknown actions: still probed
+        M("models/gemini-old", ["countTokens"]),          # no generateContent support
     ]
     assert select_models(models) == ["gemini-2.5-flash", "gemini-3.1-flash-lite"]
 

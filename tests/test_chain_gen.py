@@ -60,7 +60,7 @@ def test_good_chain_has_no_errors():
 def test_rejects_wrong_number_of_steps_and_bad_timespan():
     one = good_chain()
     one["steps"] = one["steps"][:1]
-    assert any("2 đến 4 bước" in e for e in lint(one)[0])
+    assert any("2 to 4 steps" in e for e in lint(one)[0])
     assert any("timespan_minutes" in e for e in lint(good_chain(timespan_minutes=0))[0])
     assert any("timespan_minutes" in e for e in lint(good_chain(timespan_minutes=5000))[0])
     assert any("timespan_minutes" in e for e in lint(good_chain(timespan_minutes=True))[0])
@@ -81,22 +81,22 @@ def test_rejects_chain_made_only_of_legit_binaries():
          "selection": [{"field": "Image", "op": "endswith", "values": ["\\reg.exe"]}]},
     ]
     errors, _ = lint(chain)
-    assert any("không có đặc điểm phân biệt" in e for e in errors)
+    assert any("no distinguishing feature" in e for e in errors)
 
 
 def test_a_single_legit_step_is_fine_when_another_step_discriminates():
     chain = good_chain()
     chain["steps"][1]["selection"] = [{"field": "Image", "op": "endswith", "values": ["\\powershell.exe"]}]
-    assert lint(chain)[0] == []        # bước 1 vẫn mang đặc điểm phân biệt (hash + Temp)
+    assert lint(chain)[0] == []        # step 1 still carries a distinguishing feature (hash + Temp)
 
 
 def test_rejects_duplicate_steps_and_bad_field():
     chain = good_chain()
     chain["steps"][1] = copy.deepcopy(chain["steps"][0])
-    assert any("giống hệt" in e for e in lint(chain)[0])
+    assert any("identical" in e for e in lint(chain)[0])
     chain = good_chain()
     chain["steps"][1]["selection"][0]["field"] = "TargetObject"
-    assert any("bước 2" in e and "TargetObject" in e for e in lint(chain)[0])
+    assert any("step 2" in e and "TargetObject" in e for e in lint(chain)[0])
 
 
 def test_build_produces_base_rules_and_a_correlation_rule():
@@ -110,7 +110,7 @@ def test_build_produces_base_rules_and_a_correlation_rule():
     assert corr["correlation"]["rules"] == [d["name"] for d in base]
     assert corr["correlation"]["group-by"] == ["ProcessGuid"]
     assert corr["correlation"]["timespan"] == "10m"
-    assert corr["tags"] == ["attack.t1036.003"]                      # T9999 bị bỏ
+    assert corr["tags"] == ["attack.t1036.003"]                      # T9999 dropped
     assert any("T9999" in w for w in result.warnings)
     if HAS_PYSIGMA:
         assert result.validated
@@ -158,7 +158,7 @@ def test_generate_reports_failure_after_retries():
     llm = FakeLLM({"chains": [good_chain(timespan_minutes=0)]}, {"chains": [good_chain(timespan_minutes=0)]})
     result = generate_chains(assessment(), TRACE, llm)
     assert result.rules == [] and result.skipped_reason and result.errors
-    assert "LUẬT PHỐI HỢP" in format_chain_report(result)
+    assert "CORRELATION RULES" in format_chain_report(result)
 
 
 def test_generate_handles_malformed_llm_answer():

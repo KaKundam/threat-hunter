@@ -1,24 +1,24 @@
-"""Tự tìm "seed" đáng ngờ trên đồ thị Neo4j (không cần biết trước tên tiến trình).
+"""Automatic discovery of suspicious "seed" processes in the Neo4j graph (no process name needed).
 
-Mỗi "seed provider" là một luật đơn giản tìm một kiểu dấu hiệu:
-    renamed_copy                 cùng sha256 với tiến trình hệ thống hợp lệ nhưng khác tên        (5 điểm)
-    system_name_wrong_path       tên giống tiến trình hệ thống nhưng chạy ngoài thư mục hệ thống   (5)
-    persistence_by_lolbin        ghi khóa Run/Winlogon/IFEO bằng reg.exe, powershell.exe...        (4)
-    same_hash_different_names    cùng sha256, khác tên, không xác định được bản hợp lệ             (3)
-    risky_location               chạy từ Temp / Downloads / Public / Recycle Bin                   (3)
-    network_from_risky_location  tiến trình ở vị trí rủi ro có kết nối mạng (cộng thêm)             (2)
-    persistence_other            tiến trình khác ghi khóa duy trì quyền truy cập                   (1)
+Each seed provider is a simple rule looking for one kind of indicator:
+    renamed_copy                 same sha256 as a legitimate system binary, different name    (5 points)
+    system_name_wrong_path       system binary name running outside a system directory        (5)
+    persistence_by_lolbin        Run/Winlogon/IFEO key written by reg.exe, powershell.exe...  (4)
+    same_hash_different_names    same sha256, different names, no legitimate copy identified  (3)
+    risky_location               runs from Temp / Downloads / Public / Recycle Bin            (3)
+    network_from_risky_location  process in a risky location made network connections (bonus)(2)
+    persistence_other            another process wrote a persistence key                      (1)
 
-Điểm các dấu hiệu của một tiến trình được cộng lại. Chỉ seed đạt điểm tối thiểu (mặc định 4) mới
-được giữ, nên một dấu hiệu yếu đơn lẻ (ví dụ chỉ chạy từ Temp) không đủ. Các seed thuộc cùng một
-chuỗi cha-con được gộp lại, mỗi chuỗi chỉ giữ seed điểm cao nhất.
+The indicator weights of a process are summed. Only seeds reaching the minimum score (default 4)
+are kept, so a single weak indicator (e.g. merely running from Temp) is not enough. Seeds in the
+same parent-child chain are grouped and only the highest-scoring seed of each chain is kept.
 
-GIỚI HẠN: chỉ phát hiện được những gì các luật trên mô tả. Một tấn công không có dấu hiệu nào trong
-số đó (ví dụ chỉ dùng công cụ hợp lệ theo cách bình thường) sẽ không được chọn làm seed.
+LIMITATION: only what the rules above describe can be found. An attack showing none of these
+indicators (e.g. using legitimate tools in an ordinary way) will never become a seed.
 
-Chạy thử (từ thư mục gốc dự án, trong .venv):
-    python -m src.hunt.seeds                 # các seed đạt điểm tối thiểu
-    python -m src.hunt.seeds --min-score 1   # xem cả những dấu hiệu yếu
+Try it (from the project root, inside .venv):
+    python -m src.hunt.seeds                 # seeds reaching the minimum score
+    python -m src.hunt.seeds --min-score 1   # also show weak indicators
 """
 import argparse
 import os
@@ -48,7 +48,7 @@ WEIGHTS = {
 _PROC_RETURN = ("p.key AS key, p.name AS name, p.image AS image, p.start_time AS start_time, "
                 "p.stub AS stub")
 
-Hit = Tuple[dict, str, str]  # (dòng dữ liệu của tiến trình, loại dấu hiệu, mô tả)
+Hit = Tuple[dict, str, str]  # (process row, indicator kind, description)
 
 
 @dataclass
@@ -60,35 +60,35 @@ class SeedCandidate:
     score: int = 0
     reasons: List[str] = field(default_factory=list)
     kinds: Set[str] = field(default_factory=set)
-    members: List[str] = field(default_factory=list)   # key các seed khác cùng chuỗi đã gộp vào đây
+    members: List[str] = field(default_factory=list)   # keys of other seeds in the same chain merged into this one
 
     def add(self, kind: str, text: str) -> None:
-        if kind in self.kinds:                          # mỗi loại dấu hiệu chỉ tính điểm một lần
+        if kind in self.kinds:                          # each indicator kind scores only once
             return
         self.kinds.add(kind)
         self.score += WEIGHTS[kind]
         self.reasons.append(f"[{kind}] {text}")
 
 
-# ------------------------------------------------------------ các seed provider (logic thuần)
+# ------------------------------------------------------------ seed providers (pure logic)
 
 def risky_location_hits(rows: Iterable[dict]) -> List[Hit]:
     hits: List[Hit] = []
     for row in rows:
         location = user_writable_location(row.get("image"))
         if location:
-            hits.append((row, "risky_location", f"chạy từ thư mục {location}"))
+            hits.append((row, "risky_location", f"runs from the {location} folder"))
     return hits
 
 
 def system_name_hits(rows: Iterable[dict]) -> List[Hit]:
     return [(row, "system_name_wrong_path",
-             "mang tên tiến trình hệ thống nhưng chạy ngoài thư mục hệ thống")
+             "system binary name running outside a system directory")
             for row in rows if system_name_outside_system_dir(row.get("image"))]
 
 
 def hash_group_hits(groups: Iterable[dict]) -> List[Hit]:
-    """Mỗi nhóm = các tiến trình cùng sha256 nhưng khác tên."""
+    """Each group = processes sharing a sha256 but with different names."""
     hits: List[Hit] = []
     for group in groups:
         procs = group.get("procs") or []
@@ -98,21 +98,21 @@ def hash_group_hits(groups: Iterable[dict]) -> List[Hit]:
         if legit and copies:
             for proc in copies:
                 hits.append((proc, "renamed_copy",
-                             f"cùng sha256 với {legit[0].get('name')} hợp lệ nhưng mang tên khác"))
+                             f"same sha256 as the legitimate {legit[0].get('name')} but a different name"))
         else:
             for proc in procs:
-                hits.append((proc, "same_hash_different_names", "cùng sha256 với tiến trình khác tên"))
+                hits.append((proc, "same_hash_different_names", "same sha256 as a process with another name"))
     return hits
 
 
 def persistence_hits(rows: Iterable[dict]) -> List[Hit]:
-    """Mỗi dòng = một lần ghi khóa duy trì quyền truy cập (đã kèm reg_path)."""
+    """Each row = one write to a persistence key (with reg_path)."""
     hits: List[Hit] = []
     for row in rows:
         lolbin = (row.get("name") or "").lower() in LOLBIN_WRITERS
         tail = (row.get("reg_path") or "")[-70:]
         hits.append((row, "persistence_by_lolbin" if lolbin else "persistence_other",
-                     f"ghi khóa duy trì quyền truy cập ...{tail}"))
+                     f"wrote persistence key ...{tail}"))
     return hits
 
 
@@ -127,7 +127,7 @@ def merge_hits(hits: Iterable[Hit]) -> Dict[str, SeedCandidate]:
 
 
 def group_candidates(candidates: List[SeedCandidate], pairs: Iterable[Tuple[str, str]]) -> List[SeedCandidate]:
-    """Gộp các seed có quan hệ tổ tiên - hậu duệ; mỗi nhóm giữ seed điểm cao nhất."""
+    """Group seeds related as ancestor/descendant; keep the highest-scoring seed of each group."""
     parent = {c.key: c.key for c in candidates}
 
     def find(x: str) -> str:
@@ -153,7 +153,7 @@ def group_candidates(candidates: List[SeedCandidate], pairs: Iterable[Tuple[str,
     return sorted(representatives, key=lambda c: (-c.score, str(c.start_time)))
 
 
-# ------------------------------------------------------------ truy vấn Neo4j
+# ------------------------------------------------------------ Neo4j queries
 
 _Q_LOCATION = (f"MATCH (p:Process) WHERE any(f IN $fragments WHERE toLower(p.image) CONTAINS f) "
                f"RETURN {_PROC_RETURN}")
@@ -178,7 +178,7 @@ _Q_PAIRS = ("MATCH (a:Process)-[:SPAWNS*1..5]->(b:Process) WHERE a.key IN $keys 
 
 
 def find_seeds(tracer, min_score: int = 4, max_seeds: int = 10) -> List[SeedCandidate]:
-    """Chạy mọi seed provider trên đồ thị. `tracer` là đối tượng src.hunt.trace.Tracer."""
+    """Run every seed provider over the graph. `tracer` is a src.hunt.trace.Tracer."""
     run = tracer._run
     hits: List[Hit] = []
     hits += risky_location_hits(run(_Q_LOCATION, fragments=list(RISKY_LOCATION_FRAGMENTS)))
@@ -191,7 +191,7 @@ def find_seeds(tracer, min_score: int = 4, max_seeds: int = 10) -> List[SeedCand
     if risky:
         for row in run(_Q_NETWORK, keys=risky):
             if row.get("n"):
-                candidates[row["key"]].add("network_from_risky_location", f"có {row['n']} kết nối mạng")
+                candidates[row["key"]].add("network_from_risky_location", f"{row['n']} network connections")
 
     kept = [c for c in candidates.values() if c.score >= min_score]
     if len(kept) > 1:
@@ -202,15 +202,15 @@ def find_seeds(tracer, min_score: int = 4, max_seeds: int = 10) -> List[SeedCand
     return kept[:max_seeds]
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def main() -> None:
     from dotenv import load_dotenv
 
     from src.hunt.trace import Tracer
 
-    ap = argparse.ArgumentParser(description="Tự tìm seed đáng ngờ trên đồ thị Neo4j")
-    ap.add_argument("--min-score", type=int, default=4, help="điểm tối thiểu để giữ seed (mặc định 4)")
+    ap = argparse.ArgumentParser(description="Find suspicious seed processes in the Neo4j graph")
+    ap.add_argument("--min-score", type=int, default=4, help="minimum score to keep a seed (default 4)")
     ap.add_argument("--max-seeds", type=int, default=10)
     args = ap.parse_args()
 
@@ -222,12 +222,12 @@ def main() -> None:
         tracer.close()
 
     if not seeds:
-        print(f"Không có seed nào đạt {args.min_score} điểm. Thử --min-score thấp hơn để xem dấu hiệu yếu.")
+        print(f"No seed reached {args.min_score} points. Try a lower --min-score to see weak indicators.")
         return
-    print(f"Tìm thấy {len(seeds)} chuỗi đáng ngờ (điểm tối thiểu {args.min_score}):\n")
+    print(f"Found {len(seeds)} suspicious chain(s) (minimum score {args.min_score}):\n")
     for rank, seed in enumerate(seeds, 1):
-        extra = f"  (+{len(seed.members)} seed cùng chuỗi)" if seed.members else ""
-        print(f"#{rank}  điểm {seed.score:>2}  {seed.name}  {seed.start_time}{extra}")
+        extra = f"  (+{len(seed.members)} seed(s) in the same chain)" if seed.members else ""
+        print(f"#{rank}  score {seed.score:>2}  {seed.name}  {seed.start_time}{extra}")
         print(f"     key: {seed.key}")
         for reason in seed.reasons:
             print(f"     {reason}")

@@ -1,4 +1,4 @@
-"""Đọc file jsonl (xuất từ evtx) và chuyển thành các sự kiện đã chuẩn hóa."""
+"""Read a JSONL file (exported from EVTX) and turn it into normalized events."""
 import json
 import re
 from collections import Counter
@@ -18,14 +18,14 @@ from src.ingest.schema import (
 
 @dataclass
 class ParseStats:
-    """Thống kê để báo cáo và để đo tỷ lệ nén sau này (đếm TRƯỚC khi lọc nhiễu)."""
+    """Statistics for reporting and for measuring reduction later (counted BEFORE noise filtering)."""
 
     read: int = 0
-    parsed: Counter = field(default_factory=Counter)          # theo Event ID
-    unsupported: Counter = field(default_factory=Counter)     # Event ID chưa hỗ trợ
-    dropped_noise: Counter = field(default_factory=Counter)   # bị lọc nhiễu
+    parsed: Counter = field(default_factory=Counter)          # per Event ID
+    unsupported: Counter = field(default_factory=Counter)     # unsupported Event IDs
+    dropped_noise: Counter = field(default_factory=Counter)   # dropped as noise
     error_count: int = 0
-    errors: List[Tuple[int, str]] = field(default_factory=list)  # giữ tối đa 20 lỗi đầu
+    errors: List[Tuple[int, str]] = field(default_factory=list)  # keeps the first 20 errors
 
     def add_error(self, line_no: int, exc: Exception) -> None:
         self.error_count += 1
@@ -33,10 +33,10 @@ class ParseStats:
             self.errors.append((line_no, f"{type(exc).__name__}: {exc}"))
 
 
-# ---------------------------------------------------------------- tiện ích
+# ---------------------------------------------------------------- helpers
 
 def _clean(value: Any) -> Any:
-    """Sysmon dùng '-' cho giá trị rỗng; đổi về None."""
+    """Sysmon uses '-' for empty values; map it to None."""
     if isinstance(value, str):
         value = value.strip()
         return None if value in ("", "-") else value
@@ -49,7 +49,7 @@ def _s(value: Any) -> Optional[str]:
 
 def _event_id(system: Dict[str, Any]) -> int:
     value = system.get("EventID")
-    if isinstance(value, dict):  # một số bản xuất: {"#attributes": ..., "#text": 1}
+    if isinstance(value, dict):  # some exporters: {"#attributes": ..., "#text": 1}
         value = value.get("#text")
     return int(value)
 
@@ -58,7 +58,7 @@ _FRACTION = re.compile(r"(\.\d{6})\d+")
 
 
 def _parse_ts(data: Dict[str, Any], system: Dict[str, Any]) -> datetime:
-    """Ưu tiên UtcTime (lúc hành vi xảy ra), không dùng SystemTime (lúc ghi log)."""
+    """Prefer UtcTime (when the action happened) over SystemTime (when it was logged)."""
     utc = data.get("UtcTime")
     if utc:
         for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
@@ -81,7 +81,7 @@ def _sha256(hashes: Optional[str]) -> Optional[str]:
     return None
 
 
-# ------------------------------------------------------- bộ dựng theo Event ID
+# ------------------------------------------------------- builders per Event ID
 
 def _build_process_create(base: dict, d: dict) -> ProcessCreate:
     return ProcessCreate(
@@ -148,12 +148,12 @@ _BUILDERS = {
 }
 
 
-# ------------------------------------------------------------ API chính
+# ------------------------------------------------------------ public API
 
 def parse_event(raw: dict, stats: Optional[ParseStats] = None) -> Optional[SysmonEvent]:
-    """Một sự kiện thô -> model chuẩn hóa; trả None nếu Event ID chưa hỗ trợ.
+    """One raw event -> normalized model; returns None for unsupported Event IDs.
 
-    Ném KeyError/ValueError nếu sự kiện thiếu trường bắt buộc.
+    Raises KeyError/ValueError when a mandatory field is missing.
     """
     event = raw.get("Event", raw)
     system = event["System"]
@@ -177,8 +177,8 @@ def parse_event(raw: dict, stats: Optional[ParseStats] = None) -> Optional[Sysmo
     return builder(base, data)
 
 
-# Nhiễu Registry quan sát được: tiến trình System (PID 4) ghi khóa DeviceClasses
-# liên tục khi thiết bị thay đổi. Chỉnh danh sách này sau khi xem thống kê thực tế.
+# Observed registry noise: the System process (PID 4) keeps writing DeviceClasses keys
+# whenever devices change. Adjust this list after reviewing real statistics.
 _NOISE_REGISTRY = re.compile(r"\\DeviceClasses\\", re.IGNORECASE)
 
 
@@ -193,7 +193,7 @@ def iter_events(
     stats: Optional[ParseStats] = None,
     drop_noise: bool = False,
 ) -> Iterator[SysmonEvent]:
-    """Đọc từng dòng jsonl, sinh ra sự kiện chuẩn hóa. Dòng lỗi được đếm, không làm dừng."""
+    """Yield normalized events line by line. Malformed lines are counted, never fatal."""
     stats = stats if stats is not None else ParseStats()
     with open(path, encoding="utf-8") as f:
         for line_no, line in enumerate(f, 1):

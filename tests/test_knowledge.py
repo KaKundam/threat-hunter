@@ -26,7 +26,7 @@ def test_user_writable_location_flags_only_strong_locations():
     assert user_writable_location(r"C:\Users\REM\AppData\Local\Temp\x.exe") == "Temp"
     assert user_writable_location(r"C:\Windows\Temp\x.exe") == "Temp"
     assert user_writable_location(r"C:\Users\REM\Downloads\x.exe") == "Downloads"
-    # phần mềm hợp lệ cài trong AppData không được gắn cờ
+    # legitimate software installed in AppData is not flagged
     assert user_writable_location(
         r"C:\Users\REM\AppData\Local\Microsoft\OneDrive\OneDrive.exe") is None
 

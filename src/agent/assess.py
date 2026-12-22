@@ -1,14 +1,14 @@
-"""Agent thẩm định: nhận văn bản trace (từ src/hunt/trace.py) và trả về Assessment.
+"""Assessment agent: takes the trace text (from src/hunt/trace.py) and returns an Assessment.
 
-Assessment gồm: kết luận (verdict), độ tin cậy, tóm tắt, chuỗi hành vi, giải thích lành tính
-có thể có, kỹ thuật MITRE ATT&CK kèm bằng chứng, và danh sách IoC.
+An Assessment holds the verdict, confidence, summary, attack chain, possible benign
+explanations, MITRE ATT&CK techniques with evidence, and the list of IoCs.
 
-Hai lớp bảo vệ chống "bịa":
-  1. Đầu ra bắt buộc theo JSON schema và được kiểm tra lại bằng code (có thử lại 1 lần).
-  2. ground_check(): mỗi IoC phải xuất hiện nguyên văn trong dữ liệu trace, nếu không bị
-     gắn cờ grounded=False và ghi vào warnings.
+Two safeguards against hallucination:
+  1. The output must follow a JSON schema and is re-validated by code (one retry).
+  2. ground_check(): every IoC must appear verbatim in the trace data; otherwise it is
+     flagged grounded=False and a warning is recorded.
 
-Chạy (từ thư mục gốc dự án, trong .venv):
+Run (from the project root, inside .venv):
     python -m src.agent.assess --name updater.exe
     python -m src.agent.assess --registry "Run\\LabTest" --pick 1 --out data/out
     python -m src.agent.assess --trace-file data/out/updater.exe_0.trace.txt
@@ -93,7 +93,7 @@ Rules:
 Return only the assessment, in the structure you are asked to produce."""
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class Technique:
@@ -108,8 +108,8 @@ class IoC:
     value: str
     process: Optional[str] = None
     note: Optional[str] = None
-    grounded: Optional[bool] = None     # có xuất hiện nguyên văn trong dữ liệu trace không
-    specific: Optional[bool] = None     # False = quá chung (hash của tiến trình hợp lệ...): không dùng làm điều kiện duy nhất
+    grounded: Optional[bool] = None     # appears verbatim in the trace data
+    specific: Optional[bool] = None     # False = too generic (hash of a legitimate binary...): never the only rule condition
 
 
 @dataclass
@@ -125,25 +125,25 @@ class Assessment:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Assessment":
-        """Kiểm tra đầu ra của LLM; ném ValueError liệt kê mọi lỗi nếu không hợp lệ."""
+        """Validate the LLM output; raise ValueError listing every problem if invalid."""
         if not isinstance(d, dict):
-            raise ValueError("kết quả không phải đối tượng JSON")
+            raise ValueError("result is not a JSON object")
         errors: List[str] = []
 
         verdict = d.get("verdict")
         if verdict not in VERDICTS:
-            errors.append(f"verdict không hợp lệ: {verdict!r}")
+            errors.append(f"invalid verdict: {verdict!r}")
         confidence = d.get("confidence")
         if confidence not in CONFIDENCES:
-            errors.append(f"confidence không hợp lệ: {confidence!r}")
+            errors.append(f"invalid confidence: {confidence!r}")
         summary = d.get("summary")
         if not isinstance(summary, str) or not summary.strip():
-            errors.append("thiếu summary")
+            errors.append("missing summary")
 
         def str_list(name: str) -> List[str]:
             value = d.get(name) or []
             if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
-                errors.append(f"{name} phải là danh sách chuỗi")
+                errors.append(f"{name} must be a list of strings")
                 return []
             return value
 
@@ -156,7 +156,7 @@ class Assessment:
                                            for k in ("id", "name", "evidence")):
                 techniques.append(Technique(t["id"].strip(), t["name"], t["evidence"]))
             else:
-                errors.append(f"technique sai định dạng: {t!r}")
+                errors.append(f"malformed technique: {t!r}")
 
         iocs: List[IoC] = []
         for i in d.get("iocs") or []:
@@ -166,7 +166,7 @@ class Assessment:
                                 process=str(i["process"]) if i.get("process") else None,
                                 note=str(i["note"]) if i.get("note") else None))
             else:
-                errors.append(f"ioc sai định dạng: {i!r}")
+                errors.append(f"malformed ioc: {i!r}")
 
         if errors:
             raise ValueError("; ".join(errors))
@@ -178,7 +178,7 @@ class Assessment:
         return asdict(self)
 
 
-# ------------------------------------------------------------ kiểm tra "có căn cứ"
+# ------------------------------------------------------------ grounding check
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
@@ -188,7 +188,7 @@ _PROC_LINE = re.compile(r"^(P\d+) \[[^\]]*\] parent=\S+ name=(.*?) pid=")
 
 
 def _parse_trace_processes(trace_text: str) -> List[dict]:
-    """Đọc lại mục PROCESS TREE của trace: nhãn, tên, đường dẫn, sha256 của từng tiến trình."""
+    """Re-read the PROCESS TREE section: label, name, image path and sha256 of each process."""
     procs: List[dict] = []
     current: Optional[dict] = None
     for line in trace_text.splitlines():
@@ -209,12 +209,12 @@ def _parse_trace_processes(trace_text: str) -> List[dict]:
 
 
 def ground_check(a: Assessment, trace_text: str) -> Assessment:
-    """Kiểm tra bằng code (không gọi LLM): IoC có căn cứ không, và có đủ đặc trưng không.
+    """Code-only check (no LLM): is each IoC grounded, and is it specific enough?
 
-    - grounded=False : giá trị không xuất hiện nguyên văn trong dữ liệu trace.
-    - specific=False : giá trị thuộc về tiến trình hợp lệ (hash dùng chung với bản hợp lệ,
-                       đường dẫn của tiến trình hệ thống, tập tin tự sinh của công cụ), nên
-                       không được dùng làm điều kiện duy nhất khi viết luật.
+    - grounded=False : the value does not appear verbatim in the trace data.
+    - specific=False : the value belongs to legitimate activity (hash shared with a legitimate
+                       binary, image of a system binary, tool-generated file), so it must never
+                       be the only condition of a detection rule.
     """
     haystack = _norm(trace_text)
     labels = set(re.findall(r"^(P\d+) \[", trace_text, flags=re.MULTILINE))
@@ -228,42 +228,42 @@ def ground_check(a: Assessment, trace_text: str) -> Assessment:
                 legit_hashes.add(proc["sha256"])
 
     for ioc in a.iocs:
-        needle = _norm(re.sub(r"\.\.\.$", "", ioc.value))  # trace cắt dòng dài bằng "..."
+        needle = _norm(re.sub(r"\.\.\.$", "", ioc.value))  # the trace truncates long values with "..."
         ioc.grounded = bool(needle) and needle in haystack
         if not ioc.grounded:
-            a.warnings.append(f"IoC không có trong dữ liệu trace: {ioc.type} = {ioc.value[:100]}")
+            a.warnings.append(f"IoC not found in the trace data: {ioc.type} = {ioc.value[:100]}")
         if ioc.process and ioc.process not in labels:
-            a.warnings.append(f"IoC trỏ tới nhãn tiến trình không tồn tại: {ioc.process}")
+            a.warnings.append(f"IoC refers to a non-existent process label: {ioc.process}")
 
         ioc.specific = True
         reason = None
         if ioc.type == "sha256":
             sha = ioc.value.strip().lower()
             if sha in legit_hashes or len(names_by_hash.get(sha, ())) > 1:
-                reason = "hash dùng chung với tiến trình hợp lệ/khác tên"
+                reason = "hash shared with a legitimate or differently named process"
         elif ioc.type == "process_image" and is_legit_system_binary(ioc.value):
-            reason = "đường dẫn của tiến trình hệ thống hợp lệ"
+            reason = "image path of a legitimate system binary"
         elif ioc.type == "file_path" and is_known_benign_artifact(ioc.value):
-            reason = "tập tin do công cụ tự tạo"
+            reason = "file generated by the tooling itself"
         if reason:
             ioc.specific = False
-            a.warnings.append(f"IoC không đặc trưng ({reason}): {ioc.type} = {ioc.value[:80]}")
+            a.warnings.append(f"Non-specific IoC ({reason}): {ioc.type} = {ioc.value[:80]}")
 
     for t in a.techniques:
         if not re.fullmatch(r"T\d{4}(\.\d{3})?", t.id):
-            a.warnings.append(f"Mã ATT&CK sai định dạng: {t.id}")
+            a.warnings.append(f"Malformed ATT&CK ID: {t.id}")
     return a
 
 
-# ------------------------------------------------------------ gọi agent
+# ------------------------------------------------------------ agent call
 
 def _user_message(trace_text: str) -> str:
     return ("Analyse the following process behaviour chain. The seed is the process marked SEED.\n\n"
             + trace_text)
 
 
-def assess(trace_text: str, llm, language: str = "Vietnamese", retries: int = 1) -> Assessment:
-    """Thẩm định một chuỗi hành vi. `llm` là đối tượng có phương thức structured(...)."""
+def assess(trace_text: str, llm, language: str = "English", retries: int = 1) -> Assessment:
+    """Assess one behaviour chain. `llm` is any object exposing structured(...)."""
     system = SYSTEM_PROMPT.replace("{language}", language)
     user = _user_message(trace_text)
     last_error: Optional[str] = None
@@ -281,39 +281,39 @@ def assess(trace_text: str, llm, language: str = "Vietnamese", retries: int = 1)
         except ValueError as exc:
             last_error = str(exc)
     else:
-        raise RuntimeError(f"Agent trả về dữ liệu không hợp lệ sau {retries + 1} lần: {last_error}")
+        raise RuntimeError(f"Agent returned invalid data after {retries + 1} attempts: {last_error}")
     return ground_check(result, trace_text)
 
 
 def format_report(a: Assessment) -> str:
-    lines = [f"KẾT LUẬN: {a.verdict.upper()}  (độ tin cậy: {a.confidence})", "", a.summary, ""]
+    lines = [f"VERDICT: {a.verdict.upper()}  (confidence: {a.confidence})", "", a.summary, ""]
     if a.attack_chain:
-        lines.append("Chuỗi hành vi:")
+        lines.append("Attack chain:")
         lines += [f"  {i}. {step}" for i, step in enumerate(a.attack_chain, 1)]
         lines.append("")
     if a.benign_explanations:
-        lines.append("Giải thích lành tính có thể có:")
+        lines.append("Possible benign explanations:")
         lines += [f"  - {text}" for text in a.benign_explanations]
         lines.append("")
     if a.techniques:
-        lines.append("Kỹ thuật MITRE ATT&CK:")
+        lines.append("MITRE ATT&CK techniques:")
         lines += [f"  {t.id}  {t.name}: {t.evidence}" for t in a.techniques]
         lines.append("")
     if a.iocs:
-        lines.append("IoC  ([ok] = có trong dữ liệu, [!!] = KHÔNG tìm thấy trong dữ liệu):")
+        lines.append("IoCs  ([ok] = found in the data, [!!] = NOT found in the data):")
         for i in a.iocs:
             flag = "ok" if i.grounded else "!!"
             owner = f"  ({i.process})" if i.process else ""
-            generic = "   <- không đặc trưng: không dùng làm điều kiện duy nhất" if i.specific is False else ""
+            generic = "   <- non-specific: never use as the only condition" if i.specific is False else ""
             lines.append(f"  [{flag}] {i.type}: {i.value}{owner}{generic}")
         lines.append("")
     if a.warnings:
-        lines.append("Cảnh báo:")
+        lines.append("Warnings:")
         lines += [f"  ! {w}" for w in a.warnings]
     return "\n".join(lines).rstrip()
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def _select_seed(tracer, args) -> Optional[str]:
     if args.key:
@@ -325,13 +325,13 @@ def _select_seed(tracer, args) -> Optional[str]:
     else:
         candidates = tracer.processes_by_ip(args.ip)
     if not candidates:
-        print("Không tìm thấy seed phù hợp.", file=sys.stderr)
+        print("No matching seed found.", file=sys.stderr)
         return None
-    print("Ứng viên seed (mới nhất trước):", file=sys.stderr)
+    print("Seed candidates (newest first):", file=sys.stderr)
     for i, c in enumerate(candidates):
         print(f"  [{i}] {c.start_time}  {c.name}  {c.key}", file=sys.stderr)
     if not 0 <= args.pick < len(candidates):
-        print(f"--pick phải nằm trong 0..{len(candidates) - 1}", file=sys.stderr)
+        print(f"--pick must be within 0..{len(candidates) - 1}", file=sys.stderr)
         return None
     return candidates[args.pick].key
 
@@ -339,25 +339,25 @@ def _select_seed(tracer, args) -> Optional[str]:
 def main() -> None:
     from dotenv import load_dotenv
 
-    ap = argparse.ArgumentParser(description="Thẩm định một chuỗi hành vi bằng LLM")
+    ap = argparse.ArgumentParser(description="Assess a process behaviour chain with an LLM")
     group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--name", help="tên tiến trình seed, ví dụ updater.exe")
-    group.add_argument("--registry", help="chuỗi nằm trong đường dẫn khóa Registry")
-    group.add_argument("--ip", help="địa chỉ IP đích")
-    group.add_argument("--key", help="key chính xác của nút Process")
-    group.add_argument("--trace-file", help="dùng file trace đã lưu, không cần Neo4j")
+    group.add_argument("--name", help="seed process name, e.g. updater.exe")
+    group.add_argument("--registry", help="text contained in a registry key path")
+    group.add_argument("--ip", help="destination IP address")
+    group.add_argument("--key", help="exact key of the Process node")
+    group.add_argument("--trace-file", help="use a saved trace file (no Neo4j needed)")
     ap.add_argument("--pick", type=int, default=0)
     ap.add_argument("--up", type=int, default=5)
     ap.add_argument("--down", type=int, default=3)
-    ap.add_argument("--window", type=int, default=30, help="cửa sổ hành vi (phút)")
-    ap.add_argument("--lang", default="Vietnamese", help="ngôn ngữ của phần giải thích")
-    ap.add_argument("--model", default=None, help="ghi đè tên mô hình")
+    ap.add_argument("--window", type=int, default=30, help="activity window (minutes)")
+    ap.add_argument("--lang", default="English", help="language of the narrative fields")
+    ap.add_argument("--model", default=None, help="override the model name")
     ap.add_argument("--timeout", type=int, default=None,
-                    help="thời gian chờ Gemini (giây); mặc định lấy từ .env hoặc 240")
-    ap.add_argument("--out", default=None, help="thư mục lưu trace và kết quả (JSON)")
-    ap.add_argument("--json", action="store_true", help="in JSON thay vì báo cáo")
+                    help="Gemini timeout in seconds; default from .env or 240")
+    ap.add_argument("--out", default=None, help="directory for the trace and the result (JSON)")
+    ap.add_argument("--json", action="store_true", help="print JSON instead of the report")
     ap.add_argument("--sigma", action="store_true",
-                    help="sinh luật Sigma nếu kết luận là malicious/suspicious")
+                    help="generate Sigma rules when the verdict is malicious/suspicious")
     args = ap.parse_args()
 
     load_dotenv()
@@ -384,17 +384,17 @@ def main() -> None:
 
     from src.agent.llm import LLMClient
 
-    # Lưu trace NGAY, trước khi gọi LLM: nếu API lỗi thì vẫn chạy lại được bằng --trace-file
-    # mà không cần truy vấn lại Neo4j.
+    # Save the trace BEFORE calling the LLM: if the API fails, the run can be repeated with
+    # --trace-file without querying Neo4j again.
     if args.out:
         os.makedirs(args.out, exist_ok=True)
         trace_path = os.path.join(args.out, f"{stem}.trace.txt")
         with open(trace_path, "w", encoding="utf-8") as f:
             f.write(trace_text)
-        print(f"Đã lưu trace: {trace_path}", file=sys.stderr)
+        print(f"Trace saved: {trace_path}", file=sys.stderr)
 
     llm = LLMClient(model=args.model, timeout_seconds=args.timeout)
-    print(f"Đang gửi trace tới {llm.model} (thinking={llm.thinking or 'mặc định'}, "
+    print(f"Sending the trace to {llm.model} (thinking={llm.thinking or 'default'}, "
           f"timeout={llm.timeout_seconds}s)...", file=sys.stderr)
     result = assess(trace_text, llm, language=args.lang)
 
@@ -408,17 +408,17 @@ def main() -> None:
     if args.sigma:
         from src.agent.sigma_gen import format_sigma_report, generate_rules
 
-        print("Đang sinh luật Sigma...", file=sys.stderr)
+        print("Generating Sigma rules...", file=sys.stderr)
         sigma = generate_rules(result, trace_text, llm)
         print("\n" + format_sigma_report(sigma))
         if args.out and sigma.rules:
             sigma_path = os.path.join(args.out, f"{stem}.sigma.yml")
             with open(sigma_path, "w", encoding="utf-8") as f:
                 f.write(sigma.yaml_text())
-            print(f"Đã lưu luật: {sigma_path}", file=sys.stderr)
+            print(f"Rules saved: {sigma_path}", file=sys.stderr)
 
-    print(f"\n[model={llm.model} | token vào={llm.usage['input_tokens']} "
-          f"ra={llm.usage['output_tokens']}]", file=sys.stderr)
+    print(f"\n[model={llm.model} | tokens in={llm.usage['input_tokens']} "
+          f"out={llm.usage['output_tokens']}]", file=sys.stderr)
 
 
 if __name__ == "__main__":

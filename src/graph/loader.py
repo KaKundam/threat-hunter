@@ -1,14 +1,15 @@
-"""Nạp các sự kiện Sysmon đã chuẩn hóa vào Neo4j (đồ thị thuộc tính).
+"""Load normalized Sysmon events into Neo4j (property graph).
 
-Nút : Process, File, RegistryKey, IP, Domain
-Cạnh: SPAWNS, CONNECTS_TO, CREATES_FILE, MODIFIES_REGISTRY, QUERIES_DNS
+Nodes: Process, File, RegistryKey, IP, Domain
+Edges: SPAWNS, CONNECTS_TO, CREATES_FILE, MODIFIES_REGISTRY, QUERIES_DNS
 
-Nguyên tắc:
-- Nạp lặp lại cùng một file không tạo trùng (MERGE theo khóa / theo eid của sự kiện).
-- Tiến trình chưa có Event ID 1 (chạy trước khi cài Sysmon, hoặc là cha của tiến trình
-  đầu tiên) được tạo dạng "stub" (stub = true) rồi tự được bổ sung nếu sau đó xuất hiện.
-- Không tạo nút Host: một nút trung tâm nối mọi tiến trình sẽ tạo đường tắt giả khi
-  truy vấn đường đi. Tên máy lưu ở thuộc tính `host` của từng nút.
+Principles:
+- Loading the same file again creates no duplicates (MERGE on node key / on the event's eid).
+- A process without an Event ID 1 (started before Sysmon was running, or the parent of the
+  first logged process) is created as a "stub" (stub = true) and completed later if its
+  creation event shows up.
+- No Host node: a hub node linked to every process would create fake shortcuts in path
+  queries. The host name is stored in the `host` property of each node.
 """
 import logging
 from collections import Counter, defaultdict
@@ -37,7 +38,7 @@ SCHEMA_STATEMENTS = [
     "CREATE INDEX process_start IF NOT EXISTS FOR (n:Process) ON (n.start_time)",
 ]
 
-# Tiến trình thực hiện hành vi nhưng chưa có Event ID 1 -> tạo nút stub, không ghi đè nút thật.
+# Acting process without an Event ID 1 -> create a stub node; never overwrite a real node.
 _ACTOR = """
 MERGE (p:Process {key: r.key})
   ON CREATE SET p.guid = r.guid, p.pid = r.pid, p.image = r.image, p.name = r.name,
@@ -96,7 +97,7 @@ SET q.ts = r.ts, q.status = r.status, q.results = r.results
 
 _KIND = {1: "process", 3: "network", 11: "file", 12: "registry", 13: "registry",
          14: "registry", 22: "dns"}
-# Nạp tiến trình trước để các nút stub ít phải tạo.
+# Load processes first so that fewer stub nodes are needed.
 _ORDER = ["process", "network", "file", "registry", "dns"]
 
 
@@ -154,12 +155,12 @@ class GraphLoader:
                 session.run(statement).consume()
 
     def wipe(self) -> None:
-        """Xóa toàn bộ đồ thị. Chỉ dùng khi phát triển, với đồ thị nhỏ."""
+        """Delete the whole graph. Development use only, on small graphs."""
         with self.driver.session() as session:
             session.run("MATCH (n) DETACH DELETE n").consume()
 
     def load(self, events: Iterable[SysmonEvent], batch_size: int = 1000) -> Counter:
-        """Nạp theo lô; trả về số sự kiện đã nạp theo loại (process/network/...)."""
+        """Load in batches; returns the number of loaded events per kind (process/network/...)."""
         buffers: Dict[str, List[dict]] = defaultdict(list)
         loaded: Counter = Counter()
         pending = 0

@@ -1,13 +1,13 @@
-"""Tri thức tĩnh về Windows dùng chung cho: các "sự thật" trong trace, kiểm tra IoC có đặc trưng
-hay không, và kiểm tra luật Sigma. Chỉ dùng thư viện chuẩn để import ở đâu cũng được.
+"""Static Windows knowledge shared by: the FACTS section of a trace, IoC specificity checks,
+and Sigma rule linting. Standard library only, so it can be imported anywhere.
 
-Danh sách ở đây bổ sung theo thực tế.
+Extend these lists as new evidence appears.
 """
 import ntpath
 import re
 from typing import Optional
 
-# Tiến trình hệ thống thường gặp: tên này mà chạy ngoài thư mục hệ thống là đáng ngờ.
+# Common system binaries: one of these names running outside a system directory is suspicious.
 SYSTEM_BINARIES = frozenset({
     "cmd.exe", "powershell.exe", "reg.exe", "svchost.exe", "lsass.exe", "services.exe",
     "csrss.exe", "smss.exe", "wininit.exe", "winlogon.exe", "explorer.exe", "taskhostw.exe",
@@ -20,8 +20,8 @@ SYSTEM_BINARIES = frozenset({
 _SYSTEM_DIRS = ("\\windows\\system32\\", "\\windows\\syswow64\\", "\\windows\\winsxs\\")
 _SYSTEM_EXACT = frozenset({"\\windows\\explorer.exe"})
 
-# Chỉ các vị trí "mạnh": phần mềm hợp lệ hiếm khi chạy từ đây. Cố ý KHÔNG đưa AppData chung
-# vào vì OneDrive, Teams, trình duyệt... đều cài ở đó và sẽ làm lệch kết luận.
+# Strong locations only: legitimate software rarely runs from here. Generic AppData is deliberately
+# NOT included because OneDrive, Teams, browsers... install there and would skew the verdict.
 _RISKY_LOCATIONS = (
     ("Temp", "\\temp\\"),
     ("Downloads", "\\downloads\\"),
@@ -31,13 +31,13 @@ _RISKY_LOCATIONS = (
 
 RISKY_LOCATION_FRAGMENTS = tuple(fragment for _, fragment in _RISKY_LOCATIONS)
 
-# Công cụ dòng lệnh hợp lệ hay bị lạm dụng để ghi khóa duy trì quyền truy cập.
+# Legitimate command-line tools commonly abused to write persistence keys (LOLBins).
 LOLBIN_WRITERS = frozenset({
     "reg.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe",
     "mshta.exe", "rundll32.exe", "regsvr32.exe", "schtasks.exe", "wmic.exe", "bitsadmin.exe",
 })
 
-# Đoạn đường dẫn Registry thường dùng để duy trì quyền truy cập (chữ thường, dấu \).
+# Registry path fragments commonly used for persistence (lower case, backslashes).
 PERSISTENCE_KEY_FRAGMENTS = (
     "\\currentversion\\run\\",
     "\\currentversion\\runonce\\",
@@ -46,14 +46,14 @@ PERSISTENCE_KEY_FRAGMENTS = (
     "\\image file execution options\\",
 )
 
-# Tập tin do chính công cụ tự tạo, không phải dấu hiệu của kẻ tấn công.
+# Files created by the tooling itself, not attacker artifacts.
 KNOWN_BENIGN_FILE_PATTERNS = (
     re.compile(r"__psscriptpolicytest_[a-z0-9._]+\.ps1$", re.IGNORECASE),
 )
 
 
 def normalize_path(path: Optional[str]) -> str:
-    """Chữ thường, dùng dấu \\ và bỏ ký tự ổ đĩa."""
+    """Lower case, backslashes, drive letter removed."""
     text = (path or "").replace("/", "\\").lower().strip()
     return re.sub(r"^[a-z]:", "", text)
 
@@ -68,17 +68,17 @@ def is_standard_system_path(path: Optional[str]) -> bool:
 
 
 def is_legit_system_binary(path: Optional[str]) -> bool:
-    """Tên là tiến trình hệ thống VÀ nằm đúng thư mục hệ thống."""
+    """System binary name AND located in a standard system directory."""
     return _basename(path) in SYSTEM_BINARIES and is_standard_system_path(path)
 
 
 def system_name_outside_system_dir(path: Optional[str]) -> bool:
-    """Mang tên tiến trình hệ thống nhưng chạy ngoài thư mục hệ thống (dấu hiệu giả mạo)."""
+    """System binary name running outside a system directory (masquerading indicator)."""
     return _basename(path) in SYSTEM_BINARIES and not is_standard_system_path(path)
 
 
 def user_writable_location(path: Optional[str]) -> Optional[str]:
-    """Nhãn của vị trí rủi ro mà đường dẫn nằm trong (Temp, Downloads...), hoặc None."""
+    """Label of the risky location containing the path (Temp, Downloads...), or None."""
     p = normalize_path(path)
     for label, fragment in _RISKY_LOCATIONS:
         if fragment in p:
@@ -92,5 +92,5 @@ def is_known_benign_artifact(path: Optional[str]) -> bool:
 
 
 def binary_name(value: Optional[str]) -> str:
-    """Tên file chữ thường của một đường dẫn hoặc mẫu Sigma như '*\\powershell.exe'."""
+    """Lower-case file name of a path or of a Sigma pattern such as '*\\powershell.exe'."""
     return ntpath.basename((value or "").replace("/", "\\").strip("*").lower())

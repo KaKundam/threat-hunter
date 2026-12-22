@@ -1,16 +1,16 @@
-"""Backtest luật Sigma trên log Sysmon thô (jsonl) và chấm điểm theo nhãn sự thật.
+"""Backtest Sigma rules on raw Sysmon logs (JSONL) and score them against ground-truth labels.
 
-Cách làm: đọc luật từ chính file YAML (đúng thứ sẽ được triển khai), tự đánh giá trên từng sự kiện
-Sysmon dạng thô (đúng tên trường Sigma như Image, CommandLine, Hashes...). Trình đánh giá chỉ hỗ
-trợ tập con Sigma đủ cho luật do hệ thống sinh ra và phần lớn luật SigmaHQ đơn giản; gặp thứ
-chưa hỗ trợ (aggregation, windash, base64...) nó báo rõ là "chưa hỗ trợ" chứ không đoán.
+Approach: rules are read from the YAML file itself (exactly what would be deployed) and evaluated
+on every raw Sysmon event (using Sigma field names such as Image, CommandLine, Hashes...). The
+evaluator supports the Sigma subset needed by the generated rules and by most simple SigmaHQ
+rules; anything else (aggregation, windash, base64...) is reported as "unsupported", never guessed.
 
-Nhãn (scenarios/labels.yaml): mỗi kịch bản có danh sách luật và các ProcessGuid thuộc cuộc tấn công.
-  - Sự kiện thuộc tiến trình có trong positive_guids là "dương tính thật" cần được bắt.
-  - Sự kiện thuộc positive_guids của KỊCH BẢN KHÁC được coi là trung lập (không tính sai).
-  - Mọi sự kiện còn lại được coi là lành tính: luật khớp vào đó là dương tính giả (FP).
+Labels (scenarios/labels.yaml): each scenario lists rule files and the attack ProcessGuids.
+  - Events of processes in positive_guids are true positives that must be detected.
+  - Events of the positive_guids of ANOTHER scenario are neutral (not counted as errors).
+  - Every other event is benign: a rule matching it is a false positive (FP).
 
-Chạy từ thư mục gốc dự án, trong .venv:
+Run from the project root, inside .venv:
     python -m src.eval.backtest --log data/raw/sysmon_test.jsonl --labels scenarios/labels.yaml
     python -m src.eval.backtest --log data/raw/sysmon_test.jsonl --rules "data/out/*.sigma.yml"
 """
@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 import yaml
 
-# Loại log của Sigma -> các Event ID của Sysmon mà luật được áp dụng.
+# Sigma log source category -> Sysmon Event IDs the rule applies to.
 CATEGORY_EVENT_IDS: Dict[str, Set[int]] = {
     "process_creation": {1},
     "network_connection": {3},
@@ -43,17 +43,17 @@ Predicate = Callable[[Dict[str, str]], bool]
 
 
 class UnsupportedRule(Exception):
-    """Luật dùng tính năng Sigma mà trình đánh giá này chưa hỗ trợ."""
+    """The rule uses a Sigma feature this evaluator does not support."""
 
 
-# ------------------------------------------------------------ đọc log
+# ------------------------------------------------------------ log reading
 
 @dataclass
 class LogEvent:
     event_id: int
     host: str
     time: str
-    guid: Optional[str]            # ProcessGuid, chữ thường
+    guid: Optional[str]            # ProcessGuid, lower case
     fields: Dict[str, str]
 
 
@@ -88,21 +88,21 @@ def load_events(path: str) -> List[LogEvent]:
                     fields=fields,
                 ))
             except (KeyError, ValueError, TypeError, AttributeError):
-                continue  # dòng hỏng: bỏ qua
+                continue  # malformed line: skip
     return events
 
 
-# ------------------------------------------------------------ giá trị Sigma -> biểu thức chính quy
+# ------------------------------------------------------------ Sigma values -> regular expressions
 
 def _parse_sigma_string(value: str) -> List[Tuple[str, str]]:
-    """Tách chuỗi Sigma thành literal / '*' / '?' theo quy tắc thoát của pySigma."""
+    """Split a Sigma string into literal / '*' / '?' tokens using pySigma escaping rules."""
     parts: List[Tuple[str, str]] = []
     escaped = False
     for ch in value:
         if escaped:
             if ch in "*?\\":
                 parts.append(("lit", ch))
-            else:                                   # \x thông thường: dấu \ là ký tự thật
+            else:                                   # ordinary \x: the backslash is a literal character
                 parts.extend([("lit", "\\"), ("lit", ch)])
             escaped = False
         elif ch == "\\":
@@ -134,13 +134,13 @@ def _compile_field(key: str, raw_value: Any) -> Predicate:
     modifiers = [m.lower() for m in modifiers]
     unsupported = [m for m in modifiers if m not in _SUPPORTED_MODIFIERS]
     if unsupported:
-        raise UnsupportedRule(f"bộ biến đổi chưa hỗ trợ: {'|'.join(unsupported)} (trường {name})")
+        raise UnsupportedRule(f"unsupported modifier: {'|'.join(unsupported)} (field {name})")
 
     values = raw_value if isinstance(raw_value, list) else [raw_value]
     matchers: List[Callable[[str], bool]] = []
     for value in values:
         if value is None:
-            matchers.append(lambda s: s == "")      # null: trường rỗng
+            matchers.append(lambda s: s == "")      # null: empty field
             continue
         text = _to_str(value)
         if "re" in modifiers:
@@ -169,17 +169,17 @@ def _compile_selection(selection: Any) -> Predicate:
     if isinstance(selection, list) and selection and all(isinstance(x, dict) for x in selection):
         alternatives = [_compile_selection(x) for x in selection]
         return lambda fields: any(p(fields) for p in alternatives)
-    raise UnsupportedRule("selection dạng từ khóa (keyword) chưa hỗ trợ")
+    raise UnsupportedRule("keyword selections are not supported")
 
 
-# ------------------------------------------------------------ biểu thức condition
+# ------------------------------------------------------------ condition expressions
 
 class _Condition:
-    """Bộ phân tích: not > and > or, ngoặc, và '1 of' / 'all of' với mẫu tên có '*' hoặc 'them'."""
+    """Parser: not > and > or, parentheses, and '1 of' / 'all of' with '*' name patterns or 'them'."""
 
     def __init__(self, text: str, selections: Dict[str, Predicate]):
         if "|" in text:
-            raise UnsupportedRule("condition có aggregation (|) chưa hỗ trợ")
+            raise UnsupportedRule("conditions with aggregation (|) are not supported")
         self.tokens = re.findall(r"\(|\)|[^\s()]+", text)
         self.pos = 0
         self.selections = selections
@@ -187,7 +187,7 @@ class _Condition:
     def parse(self) -> Predicate:
         predicate = self._or()
         if self.pos != len(self.tokens):
-            raise UnsupportedRule(f"condition chưa hỗ trợ ở: {self.tokens[self.pos]!r}")
+            raise UnsupportedRule(f"unsupported condition at: {self.tokens[self.pos]!r}")
         return predicate
 
     def _peek(self) -> Optional[str]:
@@ -196,7 +196,7 @@ class _Condition:
     def _take(self) -> str:
         token = self._peek()
         if token is None:
-            raise UnsupportedRule("condition kết thúc đột ngột")
+            raise UnsupportedRule("unexpected end of condition")
         self.pos += 1
         return token
 
@@ -228,7 +228,7 @@ class _Condition:
         if token == "(":
             inner = self._or()
             if self._take() != ")":
-                raise UnsupportedRule("thiếu dấu ngoặc đóng trong condition")
+                raise UnsupportedRule("missing closing parenthesis in condition")
             return inner
         nxt = self._peek()
         if token.lower() in ("1", "all", "any") and nxt is not None and nxt.lower() == "of":
@@ -237,17 +237,17 @@ class _Condition:
             names = (list(self.selections) if pattern.lower() == "them"
                      else [n for n in self.selections if fnmatch.fnmatchcase(n, pattern)])
             if not names:
-                raise UnsupportedRule(f"không có selection nào khớp mẫu {pattern!r}")
+                raise UnsupportedRule(f"no selection matches pattern {pattern!r}")
             preds = [self.selections[n] for n in names]
             if token.lower() == "all":
                 return lambda f: all(p(f) for p in preds)
             return lambda f: any(p(f) for p in preds)
         if token not in self.selections:
-            raise UnsupportedRule(f"condition nhắc tới selection không tồn tại: {token!r}")
+            raise UnsupportedRule(f"condition references an unknown selection: {token!r}")
         return self.selections[token]
 
 
-# ------------------------------------------------------------ biên dịch luật
+# ------------------------------------------------------------ rule compilation
 
 @dataclass
 class CompiledRule:
@@ -262,10 +262,10 @@ class CompiledRule:
 def compile_rule(doc: dict, source: str) -> CompiledRule:
     category = (doc.get("logsource") or {}).get("category")
     if category not in CATEGORY_EVENT_IDS:
-        raise UnsupportedRule(f"logsource.category {category!r} chưa hỗ trợ")
+        raise UnsupportedRule(f"logsource.category {category!r} is not supported")
     detection = doc.get("detection")
     if not isinstance(detection, dict) or "condition" not in detection:
-        raise UnsupportedRule("thiếu detection.condition")
+        raise UnsupportedRule("missing detection.condition")
 
     selections = {name: _compile_selection(body) for name, body in detection.items()
                   if name not in ("condition", "timeframe")}
@@ -279,7 +279,7 @@ def compile_rule(doc: dict, source: str) -> CompiledRule:
 
 
 def load_rules(path: str) -> Tuple[List[CompiledRule], List[Tuple[str, str]]]:
-    """Đọc mọi luật trong một file YAML (có thể nhiều tài liệu). Trả về (luật, [(tiêu đề, lý do bỏ qua)])."""
+    """Read every rule of a (possibly multi-document) YAML file. Returns (rules, [(title, skip reason)])."""
     rules: List[CompiledRule] = []
     skipped: List[Tuple[str, str]] = []
     with open(path, encoding="utf-8") as f:
@@ -290,11 +290,11 @@ def load_rules(path: str) -> Tuple[List[CompiledRule], List[Tuple[str, str]]]:
         except UnsupportedRule as exc:
             skipped.append((str(doc.get("title", "?")), str(exc)))
         except re.error as exc:
-            skipped.append((str(doc.get("title", "?")), f"regex không hợp lệ: {exc}"))
+            skipped.append((str(doc.get("title", "?")), f"invalid regex: {exc}"))
     return rules, skipped
 
 
-# ------------------------------------------------------------ chấm điểm
+# ------------------------------------------------------------ scoring
 
 @dataclass
 class RuleReport:
@@ -302,14 +302,14 @@ class RuleReport:
     source: str
     scenario: str
     category: str
-    evaluated: int                                  # số sự kiện thuộc loại log của luật
-    positives: Optional[int]                        # số sự kiện cần bắt (None = không có nhãn)
-    matches: List[Tuple[LogEvent, str]] = field(default_factory=list)   # (sự kiện, TP/FP/trung lập/khớp)
+    evaluated: int                                  # events of the rule's log source
+    positives: Optional[int]                        # events to detect (None = unlabelled)
+    matches: List[Tuple[LogEvent, str]] = field(default_factory=list)   # (event, TP/FP/neutral/match)
     tp: Optional[int] = None
     fp: Optional[int] = None
     neutral: int = 0
-    missing_positives: List[str] = field(default_factory=list)          # GUID nhãn không có trong log
-    neutral_pool: int = 0                                               # số sự kiện trung lập trong loại log
+    missing_positives: List[str] = field(default_factory=list)          # labelled GUIDs absent from the log
+    neutral_pool: int = 0                                               # neutral events in the log source
 
     @property
     def recall(self) -> Optional[float]:
@@ -347,13 +347,13 @@ def evaluate_rule(rule: CompiledRule, events: Iterable[LogEvent], scenario: str 
         if not rule.predicate(event.fields):
             continue
         if not labelled:
-            report.matches.append((event, "khớp"))
+            report.matches.append((event, "match"))
         elif event.guid in positive_guids:
             report.tp += 1
             report.matches.append((event, "TP"))
         elif event.guid in neutral_guids:
             report.neutral += 1
-            report.matches.append((event, "trung lập"))
+            report.matches.append((event, "neutral"))
         else:
             report.fp += 1
             report.matches.append((event, "FP"))
@@ -374,29 +374,29 @@ def _event_summary(event: LogEvent) -> str:
     if event.event_id in (12, 13, 14):
         return f"{f.get('Image', '?')} {f.get('EventType', '')} {_short(f.get('TargetObject'))}"
     if event.event_id == 11:
-        return f"{f.get('Image', '?')} tạo {_short(f.get('TargetFilename'))}"
+        return f"{f.get('Image', '?')} created {_short(f.get('TargetFilename'))}"
     if event.event_id == 22:
         return f"{f.get('Image', '?')} DNS {f.get('QueryName')}"
     return _short(str(f))
 
 
 def format_report(report: RuleReport, show: int = 8) -> str:
-    lines = [f"Luật: {report.title}", f"  kịch bản: {report.scenario} | loại log: {report.category} | "
+    lines = [f"Rule: {report.title}", f"  scenario: {report.scenario} | log source: {report.category} | "
              f"file: {os.path.basename(report.source)}"]
-    lines.append(f"  sự kiện được đánh giá: {report.evaluated} | số lần khớp: {len(report.matches)}")
+    lines.append(f"  events evaluated: {report.evaluated} | matches: {len(report.matches)}")
     if report.tp is not None:
         recall = "n/a" if report.recall is None else f"{report.recall:.0%}"
         precision = "n/a" if report.precision is None else f"{report.precision:.0%}"
         benign = max(report.evaluated - (report.positives or 0) - report.neutral_pool, 0)
         rate = f"{report.fp / benign * 1000:.1f}" if benign else "n/a"
         lines.append(f"  TP={report.tp}/{report.positives}  (recall {recall}) | FP={report.fp}  "
-                     f"(precision {precision}; {rate} FP trên 1000 sự kiện lành tính) | trung lập={report.neutral}")
+                     f"(precision {precision}; {rate} FP per 1,000 benign events) | neutral={report.neutral}")
         for guid in report.missing_positives:
-            lines.append(f"  ! GUID nhãn không có trong log: {guid}")
+            lines.append(f"  ! labelled GUID not present in the log: {guid}")
     for event, label in report.matches[:show]:
         lines.append(f"    [{label}] {event.time}  {_event_summary(event)}")
     if len(report.matches) > show:
-        lines.append(f"    ... và {len(report.matches) - show} lần khớp nữa")
+        lines.append(f"    ... and {len(report.matches) - show} more match(es)")
     return "\n".join(lines)
 
 
@@ -411,7 +411,7 @@ def report_to_dict(report: RuleReport) -> dict:
     }
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def _expand(patterns: Iterable[str]) -> List[str]:
     paths: List[str] = []
@@ -435,26 +435,26 @@ def run_labelled(events: List[LogEvent], labels_path: str,
         neutral = set().union(*(g for other, g in positives_by_scenario.items() if other != sid))
         for path in _expand(scenario.get("rule_files") or []):
             if not os.path.exists(path):
-                skipped_out.append(f"[{sid}] không thấy file luật: {path}")
+                skipped_out.append(f"[{sid}] rule file not found: {path}")
                 continue
             rules, skipped = load_rules(path)
-            skipped_out += [f"[{sid}] bỏ qua '{title}': {why}" for title, why in skipped]
+            skipped_out += [f"[{sid}] skipped '{title}': {why}" for title, why in skipped]
             reports += [evaluate_rule(r, events, sid, positive, neutral) for r in rules]
     return reports
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Backtest luật Sigma trên log Sysmon (jsonl)")
-    ap.add_argument("--log", required=True, help="file jsonl Sysmon thô")
+    ap = argparse.ArgumentParser(description="Backtest Sigma rules on a Sysmon log (JSONL)")
+    ap.add_argument("--log", required=True, help="raw Sysmon JSONL file")
     group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--labels", help="file nhãn scenarios/labels.yaml (có chấm TP/FP)")
-    group.add_argument("--rules", nargs="+", help="file/mẫu glob luật .yml (chỉ đếm số lần khớp)")
-    ap.add_argument("--show", type=int, default=8, help="số sự kiện khớp hiển thị cho mỗi luật")
-    ap.add_argument("--json", default=None, help="lưu kết quả ra file JSON")
+    group.add_argument("--labels", help="label file scenarios/labels.yaml (TP/FP scoring)")
+    group.add_argument("--rules", nargs="+", help=".yml rule files/glob patterns (match counts only)")
+    ap.add_argument("--show", type=int, default=8, help="matching events shown per rule")
+    ap.add_argument("--json", default=None, help="save the results to a JSON file")
     args = ap.parse_args()
 
     events = load_events(args.log)
-    print(f"Đã đọc {len(events)} sự kiện từ {args.log}\n")
+    print(f"Read {len(events)} events from {args.log}\n")
 
     skipped: List[str] = []
     if args.labels:
@@ -463,7 +463,7 @@ def main() -> None:
         reports = []
         for path in _expand(args.rules):
             rules, bad = load_rules(path)
-            skipped += [f"bỏ qua '{title}': {why}" for title, why in bad]
+            skipped += [f"skipped '{title}': {why}" for title, why in bad]
             reports += [evaluate_rule(r, events) for r in rules]
 
     for report in reports:
@@ -473,7 +473,7 @@ def main() -> None:
 
     labelled = [r for r in reports if r.tp is not None]
     if labelled:
-        print("\n=== TỔNG KẾT ===")
+        print("\n=== SUMMARY ===")
         for r in labelled:
             recall = "n/a" if r.recall is None else f"{r.recall:.0%}"
             precision = "n/a" if r.precision is None else f"{r.precision:.0%}"
@@ -482,7 +482,7 @@ def main() -> None:
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump([report_to_dict(r) for r in reports], f, ensure_ascii=False, indent=2)
-        print(f"\nĐã lưu: {args.json}", file=sys.stderr)
+        print(f"\nSaved: {args.json}", file=sys.stderr)
 
 
 if __name__ == "__main__":

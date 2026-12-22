@@ -1,11 +1,11 @@
-"""Lớp mỏng bọc LLM API (Google Gemini).
+"""Thin wrapper around the LLM API (Google Gemini).
 
-Phần còn lại của agent chỉ gọi `LLMClient.structured(...)`. Muốn đổi nhà cung cấp chỉ cần
-viết lại file này, giữ nguyên chữ ký hàm.
+The rest of the agent only calls `LLMClient.structured(...)`. Switching provider means
+rewriting this file while keeping the method signature.
 
-Cách ép đầu ra có cấu trúc: dùng chế độ JSON schema của Gemini (response_mime_type =
-application/json kèm response_json_schema), nên `tool_name` và `tool_description` trong chữ ký
-hàm không được dùng ở đây (giữ lại để tương thích với các nhà cung cấp dùng function calling).
+Structured output is enforced with Gemini's JSON-schema mode (response_mime_type =
+application/json plus response_json_schema), so `tool_name` and `tool_description` are unused
+here (kept for compatibility with providers that use function calling).
 """
 import contextlib
 import json
@@ -15,19 +15,19 @@ import threading
 import time
 from typing import Any, Optional
 
-# Mã lỗi HTTP đáng thử lại: quá hạn mức tạm thời / lỗi phía máy chủ.
+# Retryable HTTP status codes: temporary rate limit / server-side errors.
 _RETRYABLE = (429, 500, 502, 503, 504)
 
 
 @contextlib.contextmanager
 def _heartbeat(interval: int = 30):
-    """In dòng "vẫn đang chờ" mỗi `interval` giây để biết chương trình không bị treo."""
+    """Print a "still waiting" line every `interval` seconds so the user knows nothing is stuck."""
     stop = threading.Event()
     start = time.time()
 
     def beat() -> None:
         while not stop.wait(interval):
-            print(f"  ... vẫn đang chờ Gemini ({int(time.time() - start)}s)",
+            print(f"  ... still waiting for Gemini ({int(time.time() - start)}s)",
                   file=sys.stderr, flush=True)
 
     thread = threading.Thread(target=beat, daemon=True)
@@ -44,22 +44,22 @@ class LLMClient:
                  max_retries: int = 5, timeout_seconds: Optional[int] = None,
                  thinking: Optional[str] = None, client: Any = None):
         self.model = model or os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-        # Token "suy nghĩ" của mô hình tính chung vào giới hạn này, nên để rộng rãi.
+        # Thinking tokens count towards this limit, so keep it generous.
         self.max_output_tokens = max_output_tokens
-        self.temperature = temperature  # None = dùng mặc định của API
+        self.temperature = temperature  # None = API default
         self.max_retries = max_retries
         self.thinking = self._resolve_thinking(thinking)
         self.timeout_seconds = int(
             timeout_seconds if timeout_seconds is not None
             else (os.environ.get("GEMINI_TIMEOUT_SECONDS") or 240))
         if client is None:
-            # nhập muộn để các test không cần cài google-genai
+            # lazy import so tests do not need google-genai
             from google import genai
             from google.genai import types
 
-            # Đặt thời gian chờ rõ ràng (đơn vị mili giây) và tắt cơ chế tự thử lại ngầm của SDK:
-            # nếu không, lỗi mạng hoặc hết hạn mức có thể treo hàng phút mà không in gì.
-            # Việc thử lại 429/5xx do _generate() bên dưới đảm nhiệm.
+            # Explicit timeout (milliseconds) and no hidden SDK retries: otherwise network errors
+            # or quota exhaustion can hang for minutes silently.
+            # Retrying 429/5xx is handled by _generate() below.
             options = {"timeout": self.timeout_seconds * 1000}
             if hasattr(types, "HttpRetryOptions"):
                 options["retry_options"] = types.HttpRetryOptions(attempts=1)
@@ -67,12 +67,12 @@ class LLMClient:
                                   http_options=types.HttpOptions(**options))
         self.client = client
         self._sleep = time.sleep
-        # Ghi lại mức dùng token để báo cáo chi phí trong phần đánh giá.
+        # Token usage, reported as cost in the evaluation.
         self.usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
 
     def structured(self, system: str, user: str, tool_name: str,
                    tool_description: str, schema: dict) -> dict:
-        """Gọi mô hình và ép nó trả về một đối tượng JSON theo `schema`."""
+        """Call the model and force it to return a JSON object matching `schema`."""
         config = {
             "system_instruction": system,
             "response_mime_type": "application/json",
@@ -89,7 +89,7 @@ class LLMClient:
         self._count(response)
         return self._parse(response)
 
-    # ---------------------------------------------------------------- nội bộ
+    # ---------------------------------------------------------------- internals
 
     def _generate(self, contents: str, config: dict) -> Any:
         for attempt in range(self.max_retries + 1):
@@ -97,24 +97,24 @@ class LLMClient:
                 with _heartbeat():
                     return self.client.models.generate_content(
                         model=self.model, contents=contents, config=config)
-            except Exception as exc:  # noqa: BLE001 - phân loại theo mã lỗi bên dưới
+            except Exception as exc:  # noqa: BLE001 - classified by status code below
                 code = getattr(exc, "code", None)
-                # 504 = mô hình chạy quá thời hạn; mỗi lần thử có thể tốn trọn thời gian chờ
-                # nên chỉ thử lại 1 lần.
+                # 504 = model deadline exceeded; each attempt may cost the full timeout,
+                # so retry only once.
                 limit = min(1, self.max_retries) if code == 504 else self.max_retries
                 if code in _RETRYABLE and attempt < limit:
-                    wait = min(2 ** attempt * 3, 60)  # 3, 6, 12, 24, 48 giây
-                    print(f"Gemini trả lỗi {code} (quá tải/quá thời hạn tạm thời); "
-                          f"thử lại sau {wait}s [{attempt + 1}/{limit}]...",
+                    wait = min(2 ** attempt * 3, 60)  # 3, 6, 12, 24, 48 seconds
+                    print(f"Gemini returned {code} (temporarily overloaded/deadline exceeded); "
+                          f"retrying in {wait}s [{attempt + 1}/{limit}]...",
                           file=sys.stderr)
                     self._sleep(wait)
                     continue
                 raise
-        raise RuntimeError("không tới được đây")  # pragma: no cover
+        raise RuntimeError("unreachable")  # pragma: no cover
 
     @staticmethod
     def _resolve_thinking(thinking: Optional[str]) -> Optional[str]:
-        """Mức "suy nghĩ" của mô hình (càng cao càng chậm). Không đặt = mặc định của mô hình."""
+        """Model thinking level (higher = slower). Unset = model default."""
         if thinking is None:
             thinking = os.environ.get("GEMINI_THINKING")
         if thinking is None:
@@ -125,7 +125,7 @@ class LLMClient:
     def _thinking_config(self) -> Optional[dict]:
         if not self.thinking:
             return None
-        if self.thinking.lstrip("-").isdigit():      # Gemini 2.5: ngân sách token (0 = tắt)
+        if self.thinking.lstrip("-").isdigit():      # Gemini 2.5: token budget (0 = off)
             return {"thinking_budget": int(self.thinking)}
         return {"thinking_level": self.thinking.upper()}  # Gemini 3: MINIMAL/LOW/MEDIUM/HIGH
 
@@ -148,9 +148,9 @@ class LLMClient:
             finish = None
         if not text:
             raise RuntimeError(
-                f"Gemini không trả về nội dung (finish_reason={finish}). "
-                "Có thể bị bộ lọc an toàn chặn hoặc hết max_output_tokens.")
+                f"Gemini returned no content (finish_reason={finish}). "
+                "It may have been blocked by a safety filter or hit max_output_tokens.")
         try:
             return json.loads(text)
-        except json.JSONDecodeError as exc:  # là ValueError: agent sẽ thử lại
-            raise ValueError(f"đầu ra không phải JSON hợp lệ (finish_reason={finish}): {exc}") from exc
+        except json.JSONDecodeError as exc:  # a ValueError: the agent will retry
+            raise ValueError(f"output is not valid JSON (finish_reason={finish}): {exc}") from exc

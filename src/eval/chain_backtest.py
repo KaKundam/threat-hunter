@@ -1,22 +1,23 @@
-r"""Backtest luật PHỐI HỢP (Sigma correlation) trên log Sysmon thô và chấm điểm theo nhãn.
+r"""Backtest Sigma CORRELATION rules on raw Sysmon logs and score them against labels.
 
-Đọc đúng file luật do src.agent.chain_gen sinh ra: một số luật cơ sở (mỗi bước một luật, có `name`)
-và một luật `correlation` tham chiếu chúng. Chỉ hỗ trợ phần Sigma mà hệ thống tự sinh ra:
-    type     : temporal_ordered (đúng thứ tự) hoặc temporal (bất kỳ thứ tự)
-    group-by : MỘT khóa, là tên trường (ProcessGuid) hoặc một bí danh trong `aliases`
-    timespan : <số><s|m|h|d>
-Gặp thứ chưa hỗ trợ (event_count, value_count, nhiều khóa nhóm...) thì báo "chưa hỗ trợ", không đoán.
+Reads the rule files produced by src.agent.chain_gen: several base rules (one per step, each with a
+`name`) and one `correlation` rule referencing them. Only the Sigma subset that the system
+generates is supported:
+    type     : temporal_ordered (in order) or temporal (any order)
+    group-by : ONE key, either a field name (ProcessGuid) or an alias defined in `aliases`
+    timespan : <number><s|m|h|d>
+Anything else (event_count, value_count, several group-by keys...) is reported as "unsupported".
 
-Khớp chuỗi: gom sự kiện khớp từng bước theo khóa nhóm (một tiến trình neo = một khóa); một khóa
-"khớp" khi tìm được các sự kiện của mọi bước, đúng thứ tự, trong `timespan`. Mỗi tiến trình neo cho
-tối đa một lần khớp.
+Matching: events matching each step are grouped by the group-by key (one anchor process = one
+key); a key "matches" when events for every step are found, in order, within `timespan`. Each
+anchor process yields at most one match.
 
-Chấm điểm (cùng quy ước với src.eval.backtest, nhưng đếm theo CHUỖI chứ không theo sự kiện):
-  - lần khớp có tiến trình thuộc positive_guids       -> TP
-  - lần khớp có tiến trình thuộc GUID trung lập        -> trung lập
-  - các lần khớp còn lại                               -> FP (khớp vào hoạt động lành tính)
+Scoring (same convention as src.eval.backtest, but counted per CHAIN instead of per event):
+  - a match involving a process in positive_guids    -> TP
+  - a match involving a neutral GUID                 -> neutral
+  - every other match                                -> FP (matched benign activity)
 
-Chạy từ thư mục gốc dự án:
+Run from the project root:
     python -m src.eval.chain_backtest --log data/raw/sysmon_test.jsonl --rules "data/runs/*/*.chain.yml"
     python -m src.eval.chain_backtest --log data/raw/sysmon_test.jsonl --labels scenarios/labels.yaml
 """
@@ -40,13 +41,13 @@ _TIMESPAN = re.compile(r"^\s*(\d+)\s*([smhd])\s*$", re.IGNORECASE)
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 
-# ------------------------------------------------------------ biên dịch
+# ------------------------------------------------------------ compilation
 
 @dataclass
 class ChainStep:
     name: str
     rule: CompiledRule
-    key_field: str                      # trường dùng làm khóa nhóm cho bước này
+    key_field: str                      # field used as the group-by key for this step
 
 
 @dataclass
@@ -62,19 +63,19 @@ class CompiledChain:
 def parse_timespan(text: str) -> timedelta:
     match = _TIMESPAN.match(str(text))
     if not match:
-        raise UnsupportedRule(f"timespan không hiểu được: {text!r}")
+        raise UnsupportedRule(f"cannot parse timespan: {text!r}")
     return timedelta(seconds=int(match.group(1)) * _UNITS[match.group(2).lower()])
 
 
 def compile_chain(corr_doc: dict, base_docs: Dict[str, dict], source: str) -> CompiledChain:
-    """Dựng một CompiledChain từ luật correlation và các luật cơ sở (tra theo name hoặc id)."""
+    """Build a CompiledChain from a correlation rule and its base rules (looked up by name or id)."""
     corr = corr_doc.get("correlation") or {}
     kind = corr.get("type")
     if kind not in ("temporal_ordered", "temporal"):
-        raise UnsupportedRule(f"correlation.type {kind!r} chưa hỗ trợ (chỉ temporal_ordered, temporal)")
+        raise UnsupportedRule(f"correlation.type {kind!r} is not supported (only temporal_ordered, temporal)")
     group_by = corr.get("group-by") or []
     if len(group_by) != 1:
-        raise UnsupportedRule("chỉ hỗ trợ đúng một khóa group-by")
+        raise UnsupportedRule("exactly one group-by key is supported")
     key = str(group_by[0])
     mapping = {}
     aliases = corr.get("aliases") or {}
@@ -83,12 +84,12 @@ def compile_chain(corr_doc: dict, base_docs: Dict[str, dict], source: str) -> Co
 
     references = corr.get("rules") or []
     if len(references) < 2:
-        raise UnsupportedRule("luật phối hợp cần ít nhất 2 luật cơ sở")
+        raise UnsupportedRule("a correlation rule needs at least 2 base rules")
     steps: List[ChainStep] = []
     for ref in references:
         doc = base_docs.get(str(ref))
         if doc is None:
-            raise UnsupportedRule(f"không thấy luật cơ sở được tham chiếu: {ref!r}")
+            raise UnsupportedRule(f"referenced base rule not found: {ref!r}")
         steps.append(ChainStep(name=str(ref), rule=compile_rule(doc, source),
                                key_field=mapping.get(str(ref), key)))
     return CompiledChain(title=str(corr_doc.get("title", "?")), source=source, ordered=kind == "temporal_ordered",
@@ -97,7 +98,7 @@ def compile_chain(corr_doc: dict, base_docs: Dict[str, dict], source: str) -> Co
 
 
 def load_chain_text(text: str, source: str) -> Tuple[List[CompiledChain], List[Tuple[str, str]]]:
-    """Như load_chain_rules nhưng từ nội dung YAML đã có trong bộ nhớ."""
+    """Like load_chain_rules, but from YAML text already in memory."""
     docs = [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
     base: Dict[str, dict] = {}
     for doc in docs:
@@ -115,24 +116,24 @@ def load_chain_text(text: str, source: str) -> Tuple[List[CompiledChain], List[T
         except UnsupportedRule as exc:
             skipped.append((str(doc.get("title", "?")), str(exc)))
         except re.error as exc:
-            skipped.append((str(doc.get("title", "?")), f"regex không hợp lệ: {exc}"))
+            skipped.append((str(doc.get("title", "?")), f"invalid regex: {exc}"))
     return chains, skipped
 
 
 def load_chain_rules(path: str) -> Tuple[List[CompiledChain], List[Tuple[str, str]]]:
-    """Đọc file luật phối hợp. Trả về (chuỗi đã biên dịch, [(tiêu đề, lý do bỏ qua)])."""
+    """Read a correlation rule file. Returns (compiled chains, [(title, skip reason)])."""
     with open(path, encoding="utf-8") as f:
         return load_chain_text(f.read(), path)
 
 
-# ------------------------------------------------------------ khớp chuỗi
+# ------------------------------------------------------------ chain matching
 
 @dataclass
 class ChainMatch:
-    anchor: str                                   # giá trị khóa nhóm (ProcessGuid của tiến trình neo)
-    events: List[LogEvent]                        # sự kiện khớp, mỗi bước một sự kiện
-    label: str = "khớp"                           # TP / FP / trung lập / khớp
-    guids: Set[str] = field(default_factory=set)  # mọi tiến trình có mặt trong lần khớp
+    anchor: str                                   # group-by value (ProcessGuid of the anchor)
+    events: List[LogEvent]                        # matched events, one per step
+    label: str = "match"                          # TP / FP / neutral / match
+    guids: Set[str] = field(default_factory=set)  # every process involved in the match
 
 
 @dataclass
@@ -140,13 +141,13 @@ class ChainReport:
     title: str
     source: str
     scenario: str
-    anchors: int                                  # số tiến trình có sự kiện thuộc loại log của chuỗi
-    positives: Optional[int]                      # số tiến trình tấn công có mặt trong log (None = không nhãn)
+    anchors: int                                  # processes with events in the chain's log sources
+    positives: Optional[int]                      # attack processes present in the log (None = unlabelled)
     matches: List[ChainMatch] = field(default_factory=list)
     tp: Optional[int] = None
     fp: Optional[int] = None
     neutral: int = 0
-    step_counts: List[int] = field(default_factory=list)   # số sự kiện khớp từng bước (để biết bước nào chặn)
+    step_counts: List[int] = field(default_factory=list)   # matching events per step (shows which step blocks)
 
     @property
     def recall(self) -> Optional[float]:
@@ -171,7 +172,7 @@ def _timed(events: Iterable[LogEvent]) -> List[Tuple[datetime, int, LogEvent]]:
 
 def _match_ordered(per_step: List[List[Tuple[datetime, int, LogEvent]]],
                    span: timedelta) -> Optional[List[LogEvent]]:
-    """Có dãy sự kiện (mỗi bước một) theo thứ tự thời gian, trọn trong `span` không?"""
+    """Is there a chronological sequence of events (one per step) that fits within `span`?"""
     for start_time, start_index, start_event in per_step[0]:
         chosen = [start_event]
         cursor = (start_time, start_index)
@@ -213,7 +214,7 @@ def evaluate_chain(chain: CompiledChain, events: Iterable[LogEvent], scenario: s
     positive_guids = positive_guids or set()
     neutral_guids = neutral_guids or set()
 
-    # sự kiện khớp từng bước, gom theo khóa nhóm
+    # events matching each step, grouped by key
     groups: List[Dict[str, List[LogEvent]]] = []
     anchors: Set[str] = set()
     for step in chain.steps:
@@ -244,12 +245,12 @@ def evaluate_chain(chain: CompiledChain, events: Iterable[LogEvent], scenario: s
         match = ChainMatch(anchor=key, events=found,
                            guids={key} | {e.guid for e in found if e.guid})
         if not labelled:
-            match.label = "khớp"
+            match.label = "match"
         elif match.guids & positive_guids:
             match.label = "TP"
             covered |= match.guids & positive_guids
         elif match.guids & neutral_guids:
-            match.label = "trung lập"
+            match.label = "neutral"
             report.neutral += 1
         else:
             match.label = "FP"
@@ -260,23 +261,23 @@ def evaluate_chain(chain: CompiledChain, events: Iterable[LogEvent], scenario: s
     return report
 
 
-# ------------------------------------------------------------ báo cáo
+# ------------------------------------------------------------ reporting
 
 def format_chain_report(report: ChainReport, show: int = 5) -> str:
-    lines = [f"Luật phối hợp: {report.title}",
-             f"  kịch bản: {report.scenario} | file: {os.path.basename(report.source)}",
-             f"  tiến trình xét: {report.anchors} | sự kiện khớp từng bước: {report.step_counts} | "
-             f"số lần khớp cả chuỗi: {len(report.matches)}"]
+    lines = [f"Correlation rule: {report.title}",
+             f"  scenario: {report.scenario} | file: {os.path.basename(report.source)}",
+             f"  processes considered: {report.anchors} | matching events per step: {report.step_counts} | "
+             f"full-chain matches: {len(report.matches)}"]
     if report.tp is not None:
         recall = "n/a" if report.recall is None else f"{report.recall:.0%}"
         precision = "n/a" if report.precision is None else f"{report.precision:.0%}"
         lines.append(f"  TP={report.tp}/{report.positives} (recall {recall}) | FP={report.fp} "
-                     f"(precision {precision}) | trung lập={report.neutral}")
+                     f"(precision {precision}) | neutral={report.neutral}")
     for match in report.matches[:show]:
-        lines.append(f"    [{match.label}] tiến trình neo {match.anchor}")
+        lines.append(f"    [{match.label}] anchor process {match.anchor}")
         lines += [f"        {e.time}  {_event_summary(e)}" for e in match.events]
     if len(report.matches) > show:
-        lines.append(f"    ... và {len(report.matches) - show} lần khớp nữa")
+        lines.append(f"    ... and {len(report.matches) - show} more match(es)")
     return "\n".join(lines)
 
 
@@ -290,7 +291,7 @@ def report_to_dict(report: ChainReport) -> dict:
                         for m in report.matches]}
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def _expand(patterns: Iterable[str]) -> List[str]:
     paths: List[str] = []
@@ -302,7 +303,7 @@ def _expand(patterns: Iterable[str]) -> List[str]:
 
 def run_labelled_chains(events: List[LogEvent], labels_path: str,
                         skipped_out: List[str]) -> List[ChainReport]:
-    """Như src.eval.backtest.run_labelled nhưng đọc khóa `chain_files` của từng kịch bản."""
+    """Like src.eval.backtest.run_labelled, but reads each scenario's `chain_files` key."""
     with open(labels_path, encoding="utf-8") as f:
         scenarios = (yaml.safe_load(f) or {}).get("scenarios") or []
     positives = {s["id"]: {str(g).lower() for g in s.get("positive_guids") or []} for s in scenarios}
@@ -312,26 +313,26 @@ def run_labelled_chains(events: List[LogEvent], labels_path: str,
         neutral = set().union(*(g for other, g in positives.items() if other != sid))
         for path in _expand(scenario.get("chain_files") or []):
             if not os.path.exists(path):
-                skipped_out.append(f"[{sid}] không thấy file luật phối hợp: {path}")
+                skipped_out.append(f"[{sid}] correlation rule file not found: {path}")
                 continue
             chains, skipped = load_chain_rules(path)
-            skipped_out += [f"[{sid}] bỏ qua '{title}': {why}" for title, why in skipped]
+            skipped_out += [f"[{sid}] skipped '{title}': {why}" for title, why in skipped]
             reports += [evaluate_chain(c, events, sid, positives[sid], neutral) for c in chains]
     return reports
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Backtest luật phối hợp Sigma trên log Sysmon (jsonl)")
+    ap = argparse.ArgumentParser(description="Backtest Sigma correlation rules on a Sysmon log (JSONL)")
     ap.add_argument("--log", required=True)
     group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--labels", help="scenarios/labels.yaml (đọc khóa chain_files, có chấm TP/FP)")
-    group.add_argument("--rules", nargs="+", help="file/mẫu glob luật phối hợp .yml (chỉ đếm lần khớp)")
+    group.add_argument("--labels", help="scenarios/labels.yaml (reads chain_files, TP/FP scoring)")
+    group.add_argument("--rules", nargs="+", help="correlation rule .yml files/glob patterns (match counts only)")
     ap.add_argument("--show", type=int, default=5)
     ap.add_argument("--json", default=None)
     args = ap.parse_args()
 
     events = load_events(args.log)
-    print(f"Đã đọc {len(events)} sự kiện từ {args.log}\n")
+    print(f"Read {len(events)} events from {args.log}\n")
     skipped: List[str] = []
     if args.labels:
         reports = run_labelled_chains(events, args.labels, skipped)
@@ -339,7 +340,7 @@ def main() -> None:
         reports = []
         for path in _expand(args.rules):
             chains, bad = load_chain_rules(path)
-            skipped += [f"bỏ qua '{title}': {why}" for title, why in bad]
+            skipped += [f"skipped '{title}': {why}" for title, why in bad]
             reports += [evaluate_chain(c, events) for c in chains]
 
     for report in reports:
@@ -349,7 +350,7 @@ def main() -> None:
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump([report_to_dict(r) for r in reports], f, ensure_ascii=False, indent=2)
-        print(f"\nĐã lưu: {args.json}", file=sys.stderr)
+        print(f"\nSaved: {args.json}", file=sys.stderr)
 
 
 if __name__ == "__main__":

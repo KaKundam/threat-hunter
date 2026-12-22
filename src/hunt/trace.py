@@ -1,17 +1,17 @@
-"""Truy vết (trace) từ một seed trên đồ thị Neo4j.
+"""Trace from a seed process over the Neo4j graph.
 
-Đầu vào : một tiến trình "seed" (nghi ngờ).
-Đầu ra  : chuỗi hành vi liên quan đến seed, gồm
-            - tổ tiên (ai đã sinh ra seed, ngược về gốc),
-            - hậu duệ (seed đã sinh ra những tiến trình nào),
-            - hành vi của seed và hậu duệ trong một cửa sổ thời gian:
-              kết nối mạng, ghi Registry, tạo file, truy vấn DNS.
-          Có thể xuất dạng dict/JSON (cho code) hoặc dạng văn bản gọn (cho AI Agent).
+Input  : one (suspicious) "seed" process.
+Output : the behaviour chain around the seed:
+            - ancestors (who spawned the seed, up to the root),
+            - descendants (which processes the seed spawned),
+            - actions of the seed and its descendants within a time window:
+              network connections, registry writes, file creation, DNS queries.
+         Exported as dict/JSON (for code) or as compact text (for the AI agent).
 
-Hàm tìm seed (find_processes, processes_by_registry, processes_by_ip) là các
-"seed provider" đơn giản; về sau thêm nguồn seed khác mà không phải sửa phần trace().
+The lookup helpers (find_processes, processes_by_registry, processes_by_ip) are simple manual
+seed providers; automatic seeding lives in src.hunt.seeds and never changes trace().
 
-Chạy thử (từ thư mục gốc dự án, trong .venv):
+Try it (from the project root, inside .venv):
     python -m src.hunt.trace --name updater.exe
     python -m src.hunt.trace --registry "Run\\LabTest"
     python -m src.hunt.trace --name updater.exe --json
@@ -43,10 +43,10 @@ _ACTION_RELS = "CONNECTS_TO|MODIFIES_REGISTRY|CREATES_FILE|QUERIES_DNS"
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
-# ------------------------------------------------------------ tiện ích
+# ------------------------------------------------------------ helpers
 
 def _native(value: Any) -> Any:
-    """neo4j.time.DateTime -> datetime của Python."""
+    """neo4j.time.DateTime -> Python datetime."""
     return value.to_native() if hasattr(value, "to_native") else value
 
 
@@ -61,11 +61,11 @@ def _fmt(value: Optional[datetime]) -> str:
 
 
 def _clean_text(value: Any, limit: int = 300) -> str:
-    """Làm sạch chuỗi lấy từ log trước khi đưa cho LLM.
+    """Sanitize a log-derived string before it reaches the LLM.
 
-    Dòng lệnh, tên file, tên miền... do hệ thống bị giám sát tạo ra, kẻ tấn công có thể
-    nhét xuống dòng hoặc "chỉ dẫn" vào đó. Bỏ ký tự điều khiển, cắt độ dài, phá hàng rào
-    markdown để nội dung không thể tự thoát ra khỏi khối dữ liệu.
+    Command lines, file names, domains... come from the monitored host, so an attacker can
+    embed line breaks or "instructions" in them (prompt injection). Strip control characters,
+    cap the length and break markdown fences so the content cannot escape the data block.
     """
     if value is None:
         return "-"
@@ -73,7 +73,7 @@ def _clean_text(value: Any, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-# ------------------------------------------------------------ cấu trúc dữ liệu
+# ------------------------------------------------------------ data structures
 
 @dataclass
 class ProcInfo:
@@ -87,9 +87,9 @@ class ProcInfo:
     start_time: Optional[datetime] = None
     stub: bool = False
     pid: Optional[int] = None
-    depth: int = 0                      # <0: tổ tiên, 0: seed, >0: hậu duệ
+    depth: int = 0                      # <0: ancestor, 0: seed, >0: descendant
     parent_key: Optional[str] = None
-    parent_fields: Optional[str] = None  # chỉ dùng cho bản log phẳng: trường Parent* của chính sự kiện tạo tiến trình
+    parent_fields: Optional[str] = None  # flat-log baseline only: Parent* fields of the process creation event itself
 
 
 @dataclass
@@ -100,7 +100,7 @@ class Action:
     target_type: str                    # IP / RegistryKey / File / Domain
     target: str
     details: Dict[str, Any] = field(default_factory=dict)
-    count: int = 1                      # số lần lặp giống hệt nhau đã gộp
+    count: int = 1                      # number of identical repetitions merged
     last_ts: Optional[datetime] = None
 
 
@@ -136,9 +136,9 @@ class TraceResult:
         }
 
     def to_prompt_text(self, max_cmd: int = 300) -> str:
-        """Văn bản gọn, theo thứ tự thời gian, để đưa cho AI Agent.
+        """Compact, chronological text for the AI agent.
 
-        Mỗi tiến trình có nhãn P1, P2... để agent trích dẫn khi nêu IoC.
+        Every process gets a label P1, P2... so that the agent can cite it as IoC evidence.
         """
         procs = sorted(self.processes, key=lambda p: (p.depth, _iso(p.start_time) or ""))
         label = {p.key: f"P{i}" for i, p in enumerate(procs, 1)}
@@ -197,12 +197,12 @@ class TraceResult:
 
 
 def compute_facts(procs: List[ProcInfo], label: Dict[str, str]) -> List[str]:
-    """Các quan sát xác định bằng code (không cần LLM), đánh số F1, F2...
+    """Deterministic observations computed by code (no LLM), numbered F1, F2...
 
-    - renamed_copy            : cùng sha256 với một tiến trình hệ thống hợp lệ nhưng khác tên.
-    - same_hash_different_names: cùng sha256, khác tên, không xác định được bản hợp lệ.
-    - system_name_wrong_path  : mang tên tiến trình hệ thống nhưng chạy ngoài thư mục hệ thống.
-    - user_writable_location  : chạy từ Temp / Downloads / Public / Recycle Bin.
+    - renamed_copy             : same sha256 as a legitimate system binary but a different name.
+    - same_hash_different_names: same sha256, different names, no legitimate copy identified.
+    - system_name_wrong_path   : system binary name running outside a system directory.
+    - user_writable_location   : runs from Temp / Downloads / Public / Recycle Bin.
     """
     facts: List[str] = []
 
@@ -265,7 +265,7 @@ def _describe(a: Action) -> str:
 
 
 def _collapse(actions: List[Action]) -> List[Action]:
-    """Gộp các hành vi lặp giống hệt (cùng tiến trình, loại, đích) để giảm độ dài."""
+    """Merge identical repeated actions (same process, type, target) to shorten the trace."""
     merged: Dict[tuple, Action] = {}
     for a in actions:
         k = (a.process_key, a.relation, a.target,
@@ -288,7 +288,7 @@ def _proc(row: dict, depth: int) -> ProcInfo:
     )
 
 
-# ------------------------------------------------------------ truy vấn Neo4j
+# ------------------------------------------------------------ Neo4j queries
 
 class Tracer:
     def __init__(self, uri: str, user: str, password: str):
@@ -301,7 +301,7 @@ class Tracer:
         with self.driver.session() as session:
             return session.execute_read(lambda tx: [r.data() for r in tx.run(query, **params)])
 
-    # ---- tìm seed (mới nhất trước)
+    # ---- manual seed lookup (newest first)
 
     def find_processes(self, name: Optional[str] = None,
                        image_contains: Optional[str] = None, limit: int = 20) -> List[ProcInfo]:
@@ -316,7 +316,7 @@ class Tracer:
         return [_proc(r, 0) for r in rows]
 
     def processes_by_registry(self, path_contains: str, limit: int = 20) -> List[ProcInfo]:
-        """Các tiến trình đã ghi/xóa/đổi tên một khóa Registry có đường dẫn chứa chuỗi cho trước."""
+        """Processes that set/deleted/renamed a registry key whose path contains the given text."""
         rows = self._run(
             f"""MATCH (p:Process)-[m:MODIFIES_REGISTRY]->(k:RegistryKey)
                 WHERE toLower(k.path) CONTAINS toLower($sub)
@@ -335,21 +335,21 @@ class Tracer:
             addr=address, limit=limit)
         return [_proc(r, 0) for r in rows]
 
-    # ---- truy vết chính
+    # ---- main trace
 
     def trace(self, seed_key: str, up: int = 5, down: int = 3, window_minutes: int = 30,
               max_processes: int = 60, max_actions: int = 150,
               ancestor_actions: bool = False) -> TraceResult:
-        """Truy vết ngược `up` bậc và xuôi `down` bậc từ seed.
+        """Trace `up` levels backwards and `down` levels forwards from the seed.
 
-        window_minutes : chỉ lấy hành vi trong N phút kể từ lúc seed khởi chạy (0 = không giới hạn).
-        ancestor_actions: có lấy cả hành vi của tổ tiên không (mặc định không, vì rất nhiễu).
+        window_minutes  : only actions within N minutes after the seed started (0 = unlimited).
+        ancestor_actions: also include actions of ancestors (off by default: very noisy).
         """
-        up, down = int(up), int(down)  # độ sâu của mẫu đường đi phải ghi thẳng vào câu Cypher
+        up, down = int(up), int(down)  # path depth must be written literally into the Cypher pattern
 
         seed_rows = self._run(f"MATCH (p:Process {{key: $key}}) RETURN {_PROC_RETURN}", key=seed_key)
         if not seed_rows:
-            raise KeyError(f"Không có tiến trình với key: {seed_key}")
+            raise KeyError(f"No process with key: {seed_key}")
         seed = _proc(seed_rows[0], 0)
 
         ancestors: List[ProcInfo] = []
@@ -415,20 +415,20 @@ class Tracer:
         )
 
 
-# ------------------------------------------------------------ dòng lệnh
+# ------------------------------------------------------------ command line
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Truy vết từ một seed trên đồ thị Neo4j")
+    ap = argparse.ArgumentParser(description="Trace from a seed process over the Neo4j graph")
     group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument("--name", help="tên tiến trình, ví dụ updater.exe")
-    group.add_argument("--registry", help="chuỗi nằm trong đường dẫn khóa Registry")
-    group.add_argument("--ip", help="địa chỉ IP đích")
-    group.add_argument("--key", help="key chính xác của nút Process (host|guid)")
-    ap.add_argument("--pick", type=int, default=0, help="chọn ứng viên số mấy (mặc định 0 = mới nhất)")
+    group.add_argument("--name", help="process name, e.g. updater.exe")
+    group.add_argument("--registry", help="text contained in a registry key path")
+    group.add_argument("--ip", help="destination IP address")
+    group.add_argument("--key", help="exact key of the Process node (host|guid)")
+    ap.add_argument("--pick", type=int, default=0, help="candidate index to use (default 0 = newest)")
     ap.add_argument("--up", type=int, default=5)
     ap.add_argument("--down", type=int, default=3)
-    ap.add_argument("--window", type=int, default=30, help="cửa sổ hành vi, đơn vị phút")
-    ap.add_argument("--json", action="store_true", help="xuất JSON thay vì văn bản cho LLM")
+    ap.add_argument("--window", type=int, default=30, help="activity window in minutes")
+    ap.add_argument("--json", action="store_true", help="print JSON instead of LLM prompt text")
     args = ap.parse_args()
 
     load_dotenv()
@@ -444,13 +444,13 @@ def main() -> None:
             else:
                 candidates = tracer.processes_by_ip(args.ip)
             if not candidates:
-                print("Không tìm thấy seed phù hợp.", file=sys.stderr)
+                print("No matching seed found.", file=sys.stderr)
                 return
-            print("Ứng viên seed (mới nhất trước):", file=sys.stderr)
+            print("Seed candidates (newest first):", file=sys.stderr)
             for i, c in enumerate(candidates):
                 print(f"  [{i}] {_fmt(c.start_time)}  {c.name}  {c.key}", file=sys.stderr)
             if not 0 <= args.pick < len(candidates):
-                print(f"--pick phải nằm trong 0..{len(candidates) - 1}", file=sys.stderr)
+                print(f"--pick must be within 0..{len(candidates) - 1}", file=sys.stderr)
                 return
             key = candidates[args.pick].key
 

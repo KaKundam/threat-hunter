@@ -57,7 +57,7 @@ def test_scenario_scoring_end_to_end_with_false_alarm_and_clean_rule():
 
     assert score.seed_found and (score.attack_seed, score.attack_seed_rank) == ("updater.exe", 1)
     assert score.verdict_ok and score.technique_exact and score.technique_parent
-    assert (score.benign_seeds, score.false_alarm_seeds) == (1, 1)         # app.exe bị kết luận suspicious: báo động giả
+    assert (score.benign_seeds, score.false_alarm_seeds) == (1, 1)         # app.exe judged suspicious: false alarm
     rule = score.rules[0]
     assert rule.supported and rule.validated
     assert (rule.tp, rule.positives, rule.fp_own) == (1, 1, 0)
@@ -74,8 +74,8 @@ def test_rule_that_matches_benign_log_and_own_log_is_penalised():
     score = score_scenario(scenario, [s_attack], {}, [result(1, s_attack, "malicious", ["T1547.001"], RULE_RUNKEY)],
                            events, benign, set())
     rule = score.rules[0]
-    assert (rule.tp, rule.fp_own) == (1, 1)                   # luật khớp cả reg delete (không có nhãn): FP
-    assert (rule.benign_fp, rule.benign_events) == (1, 1)     # và khớp lệnh reg query lành tính
+    assert (rule.tp, rule.fp_own) == (1, 1)                   # the rule also matches reg delete (unlabelled): FP
+    assert (rule.benign_fp, rule.benign_events) == (1, 1)     # and matches a benign reg query
 
 
 def test_missing_seed_neutral_seeds_and_seeds_only_mode():
@@ -83,9 +83,9 @@ def test_missing_seed_neutral_seeds_and_seeds_only_mode():
     only_noise = seed("{cccc}", "app.exe", 5)
     score = score_scenario(scenario, [only_noise], {}, [], SCENARIO1_EVENTS, {}, set())
     assert not score.seed_found and score.attack_verdict is None and score.verdict_ok is None
-    assert score.benign_seeds == 1 and score.false_alarm_seeds == 0       # chưa thẩm định thì chưa có báo động giả
+    assert score.benign_seeds == 1 and score.false_alarm_seeds == 0       # no assessment yet, so no false alarm
 
-    other = seed("{other}", "reg.exe", 4)                                    # seed thuộc kịch bản khác dùng chung log
+    other = seed("{other}", "reg.exe", 4)                                    # seed of another scenario sharing the log
     score = score_scenario(scenario, [other], {other.key: {"{other}"}}, [], SCENARIO1_EVENTS, {}, {"{other}"})
     assert score.benign_seeds == 0
 
@@ -125,8 +125,8 @@ def test_aggregate_and_markdown_report():
     assert abs(agg["benign_fp_per_1000"] - 4.0) < 1e-9
 
     text = render_markdown([found, missed], agg, {"started": "t", "model": "m", "min_score": 4, "benign_logs": 1})
-    assert "s1" in text and "s3" in text and "KHÔNG" in text            # seed bị bỏ sót được nêu rõ
-    assert "Seed recall: **1/2** (50%)" in text and "Giới hạn khi đọc số liệu" in text
+    assert "s1" in text and "s3" in text and "| NO |" in text            # missed seeds are shown
+    assert "Seed recall: **1/2** (50%)" in text and "Reading the numbers" in text
     empty = aggregate([missed])
     assert empty["verdict_accuracy"] is None and empty["benign_fp_per_1000"] is None
 
