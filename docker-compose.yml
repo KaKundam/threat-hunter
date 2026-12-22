@@ -3,6 +3,9 @@ services:
     image: neo4j:5
     ports: ["7474:7474", "7687:7687"]
     environment:
+      # The password comes from .env (NEO4J_PASSWORD). Neo4j only applies it when the database is
+      # created for the first time: after changing it, either delete ./data/neo4j or change the
+      # password inside Neo4j (ALTER CURRENT USER SET PASSWORD FROM 'old' TO 'new').
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
       NEO4J_PLUGINS: '["apoc"]'
     volumes: ["./data/neo4j:/data"]

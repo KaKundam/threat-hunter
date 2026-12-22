@@ -48,8 +48,7 @@ copy .env.example .env            # Linux/macOS: cp .env.example .env
 # edit .env: NEO4J_PASSWORD, GEMINI_API_KEY, GEMINI_MODEL
 
 docker compose up -d              # starts Neo4j on bolt://localhost:7687 (browser: http://localhost:7474)
-python -m src.doctor              # checks Python, packages, .env and the Neo4j connection
-python -m src.doctor --gemini     # also sends one tiny request to Gemini
+python -m pytest -q               # offline tests, no Neo4j or Gemini needed
 ```
 
 If Gemini returns 503/504 for your model, list the models that answer with your key:
@@ -136,7 +135,6 @@ src/
   eval/     backtest.py, chain_backtest.py, refine.py,  backtesting, refinement,
             evaluate.py, flat_baseline.py, label.py,    evaluation, baseline, labelling,
             logstats.py                                 log statistics
-  doctor.py                                             environment check
 scenarios/  evaluation.yaml, labels.yaml                ground truth
 tests/      offline unit tests (no Neo4j, no Gemini)
 data/       raw/ (git-ignored), runs/, eval/, out/
